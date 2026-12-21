@@ -1,16 +1,19 @@
 import { describe, it, expect, beforeEach } from "vitest"
-import { connectMockWallet, setRole } from "@/lib/mockAuth"
+import type { MockUser } from "@/lib/mockAuth"
 import { addUserTree, updateTreeStatus, getUserTrees } from "@/lib/registeredTrees"
 import { getBadges } from "@/lib/badges"
 
+// Local display-cache lifecycle only. The authoritative path (on-chain
+// register -> two hero votes -> certificate) is tested in tests/anchor and
+// test/convex/trees_sync.test.ts.
 describe("E2E Simulation: Tree Registration -> Verification -> Minting -> Badges Lifecycle", () => {
   beforeEach(() => {
     localStorage.clear()
   })
 
   it("completes full lifecycle from tree submission to verified badge reward", () => {
-    // Step 1: User connects wallet
-    const user = connectMockWallet("SolanaWalletABC123", "user_99")
+    // Step 1: User with a verified linked wallet (linking itself is tested in test/convex/wallets.test.ts)
+    const user: MockUser = { userId: "user_99", walletAddress: "SolanaWalletABC123", role: "user", joinedAt: new Date().toISOString() }
     expect(user.role).toBe("user")
 
     let myTrees = getUserTrees()

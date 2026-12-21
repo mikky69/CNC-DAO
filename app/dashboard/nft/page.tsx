@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useSessionUser } from "@/lib/useAuth"
 import { useMyTrees, useAllTrees } from "@/lib/useTrees"
 import { getTreeImage } from "@/lib/treePhotos"
+import { explorerUrl } from "@/lib/solana/config"
 import { Sparkles, CheckCircle2, ShieldCheck, MapPin, Layers, Globe, ExternalLink } from "lucide-react"
 
 export default function DashboardNFTPage() {
@@ -35,7 +36,7 @@ export default function DashboardNFTPage() {
             NFT Gallery & Proof of Stewardship
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Every verified tree on CNC DAO is minted as an immutable Solana NFT certificate.
+            Trees verified on-chain by two Nature Heroes can be issued a Naturre Tree Certificate (Metaplex Core NFT). Data shown is indexed from Solana; follow the explorer links to verify.
           </p>
         </div>
         <Link
@@ -160,7 +161,8 @@ export default function DashboardNFTPage() {
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {displayNFTs.map((tree) => {
-              const solanaMintHash = `CNC${tree.id.slice(-8).toUpperCase()}sol`
+              // Only real, indexed on-chain addresses are shown — never a derived placeholder.
+              const asset = tree.nftAssetAddress
               const treeImg = getTreeImage(tree.imageUrl, tree.species)
               return (
                 <div
@@ -175,7 +177,7 @@ export default function DashboardNFTPage() {
                     />
                     <div className="absolute top-3 left-3">
                       <span className="rounded-full bg-black/70 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#1db954] backdrop-blur-md">
-                        Solana SPL
+                        Metaplex Core
                       </span>
                     </div>
                     <div className="absolute top-3 right-3">
@@ -186,7 +188,7 @@ export default function DashboardNFTPage() {
                             : "bg-[#1db954]/80 text-black font-bold"
                         }`}
                       >
-                        {tree.status === "minted" ? "Minted" : "Verified"}
+                        {tree.status === "minted" ? (tree.certificateStatus && tree.certificateStatus !== "active" ? tree.certificateStatus.replace("_", " ") : "Minted") : "Verified"}
                       </span>
                     </div>
                   </div>
@@ -205,17 +207,27 @@ export default function DashboardNFTPage() {
                         <span className="font-semibold text-foreground">{tree.location}</span>
                       </div>
                       <div className="flex justify-between text-muted-foreground">
-                        <span>GPS Coordinates</span>
+                        <span>Approx. location</span>
                         <span className="font-mono text-foreground">
-                          {typeof tree.lat === "number" ? tree.lat.toFixed(3) : "—"},{" "}
-                          {typeof tree.lng === "number" ? tree.lng.toFixed(3) : "—"}
+                          {typeof tree.lat === "number" ? tree.lat.toFixed(1) : "—"},{" "}
+                          {typeof tree.lng === "number" ? tree.lng.toFixed(1) : "—"}
                         </span>
                       </div>
                       <div className="flex justify-between text-muted-foreground">
-                        <span>Solana Token</span>
-                        <span className="font-mono text-[11px] text-[#1db954] font-bold">
-                          {solanaMintHash}
-                        </span>
+                        <span>{tree.certificateId ?? "Certificate"}</span>
+                        {asset ? (
+                          <a
+                            href={explorerUrl("address", asset)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono text-[11px] text-[#1db954] font-bold hover:underline"
+                            title="Verify on Solana Explorer"
+                          >
+                            {asset.slice(0, 4)}…{asset.slice(-4)}
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">Not yet minted</span>
+                        )}
                       </div>
                     </div>
                   </div>

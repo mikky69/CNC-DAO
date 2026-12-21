@@ -9,6 +9,11 @@ export type RegisteredTree = {
   lng: number
   imageUrl?: string
   status: "verified" | "minted" | "pending"
+  /** On-chain facts (indexed). Absent until the chain confirms them. */
+  onChainPda?: string
+  nftAssetAddress?: string
+  certificateId?: string
+  certificateStatus?: string
 }
 
 // Real coordinates and botanical photos for the seed trees.

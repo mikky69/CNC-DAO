@@ -1,40 +1,56 @@
 "use client"
 
 /**
- * Mock user/role state, stored in localStorage.
+ * Client session storage.
  *
- * IMPORTANT: this is frontend-only placeholder state so the UI has
- * something real to react to (role-gated pages, application status, etc).
- * It is NOT auth and NOT secure — anyone can edit localStorage and grant
- * themselves any role. Real implementation needs:
- *   - Wallet-based auth (sign a message to prove wallet ownership)
- *   - A real database storing role + application status per wallet address
- *   - An admin-only backend endpoint to approve/reject Nature Hero applications
- * See README.md "Where backend/contract work plugs in".
+ * Holds the opaque Convex session token plus a DISPLAY-ONLY cache of the
+ * profile (for instant rendering before `users.me` resolves). Nothing here is
+ * trusted: every Convex function derives identity and role from the session
+ * token server-side, so editing localStorage grants nothing.
+ *
+ * (File name kept for import compatibility; the old client-side role
+ * switching helpers were removed.)
  */
 
-export type UserRole = "user" | "nature_hero_pending" | "nature_hero" | "admin"
+export type UserRole = "user" | "nature_hero_pending" | "nature_hero" | "admin" | "super_admin"
 
 export const roleLabels: Record<UserRole, { label: string; color: string }> = {
   user: { label: "Registered User", color: "#cccccc" },
   nature_hero_pending: { label: "Nature Hero — Pending Review", color: "#f0a830" },
   nature_hero: { label: "Nature Hero", color: "#1db954" },
   admin: { label: "Admin", color: "#a78bfa" },
+  super_admin: { label: "Super Admin", color: "#c084fc" },
 }
 
 export type MockUser = {
-  /** Convex users document id — the server-side identity this session maps to. */
+  /** Convex users document id (display/cache only; never sent as proof of identity). */
   userId?: string
+  /** Verified linked wallet, or "" when none is linked. */
   walletAddress: string
   role: UserRole
   displayName?: string
   bio?: string
-  avatar?: string // base64 data URL — see setAvatar() for size caveats
+  avatar?: string
+  email?: string
+  capabilities?: string[]
   joinedAt: string
 }
 
 const STORAGE_KEY = "cncdao_mock_user"
+const TOKEN_KEY = "naturre_session_token"
+export const SESSION_EVENT = "mockuser:change"
 
+function emit() {
+  window.dispatchEvent(new Event(SESSION_EVENT))
+}
+
+export function getSessionToken(): string | null {
+  if (typeof window === "undefined") return null
+  const t = localStorage.getItem(TOKEN_KEY)
+  return t && /^[0-9a-f]{64}$/.test(t) ? t : null
+}
+
+/** Display cache. Not authoritative. */
 export function getMockUser(): MockUser | null {
   if (typeof window === "undefined") return null
   try {
@@ -48,63 +64,53 @@ export function getMockUser(): MockUser | null {
 export function setMockUser(user: MockUser) {
   if (typeof window === "undefined") return
   localStorage.setItem(STORAGE_KEY, JSON.stringify(user))
-  window.dispatchEvent(new Event("mockuser:change"))
+  emit()
 }
 
-export function connectMockWallet(
-  address: string = "Demo" + Math.floor(Math.random() * 9999),
-  userId?: string,
-) {
-  const existing = getMockUser()
-  const user: MockUser = existing ?? {
-    walletAddress: address,
-    role: "user",
-    joinedAt: new Date().toISOString(),
+type ServerUser = {
+  _id: string
+  walletAddress: string | null
+  role: UserRole
+  displayName: string | null
+  name?: string | null
+  bio: string | null
+  avatar: string | null
+  email?: string | null
+  capabilities?: string[]
+  joinedAt: string
+}
+
+export function toSessionUser(u: ServerUser): MockUser {
+  return {
+    userId: u._id,
+    walletAddress: u.walletAddress ?? "",
+    role: u.role,
+    displayName: u.displayName ?? u.name ?? undefined,
+    bio: u.bio ?? undefined,
+    avatar: u.avatar ?? undefined,
+    email: u.email ?? undefined,
+    capabilities: u.capabilities,
+    joinedAt: u.joinedAt,
   }
-  if (userId) user.userId = userId
-  setMockUser(user)
-  return user
 }
 
-export function submitNatureHeroApplication() {
-  const user = getMockUser() ?? connectMockWallet()
-  setMockUser({ ...user, role: "nature_hero_pending" })
+/** Stores a freshly issued session (from login, register, wallet sign-in or OAuth bridge). */
+export function setSession(sessionToken: string, user?: ServerUser) {
+  if (typeof window === "undefined") return
+  localStorage.setItem(TOKEN_KEY, sessionToken)
+  if (user) localStorage.setItem(STORAGE_KEY, JSON.stringify(toSessionUser(user)))
+  emit()
 }
 
-export function setDisplayName(displayName: string) {
-  const user = getMockUser() ?? connectMockWallet()
-  setMockUser({ ...user, displayName })
+export function clearSession() {
+  if (typeof window === "undefined") return
+  localStorage.removeItem(TOKEN_KEY)
+  localStorage.removeItem(STORAGE_KEY)
+  emit()
 }
 
-export function setBio(bio: string) {
-  const user = getMockUser() ?? connectMockWallet()
-  setMockUser({ ...user, bio })
-}
-
-/**
- * Demo-only — lets you preview the user/nature_hero/admin dashboard
- * variants without a real approval backend. Remove once real role
- * assignment (backend-verified) exists.
- */
-export function setRole(role: UserRole) {
-  const user = getMockUser() ?? connectMockWallet()
-  setMockUser({ ...user, role })
-}
-
-/**
- * Stores a profile photo as a base64 data URL in localStorage.
- *
- * This is a placeholder — localStorage has a ~5-10MB total quota, so this
- * doesn't scale and isn't how real profile photos should be stored. Real
- * implementation should upload to actual file storage (IPFS fits this
- * project well, since NFT metadata is already planned to live there) and
- * store just the resulting URL. The `resizeImage()` helper below at least
- * keeps the demo data small by downscaling before storing.
- */
-export function setAvatar(dataUrl: string) {
-  const user = getMockUser() ?? connectMockWallet()
-  setMockUser({ ...user, avatar: dataUrl })
-}
+/** Backwards-compatible name used by existing UI. Call users.logout first to revoke server-side. */
+export const disconnectMockWallet = clearSession
 
 export function resizeImage(file: File, maxSize = 256): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -127,10 +133,4 @@ export function resizeImage(file: File, maxSize = 256): Promise<string> {
     reader.onerror = reject
     reader.readAsDataURL(file)
   })
-}
-
-export function disconnectMockWallet() {
-  if (typeof window === "undefined") return
-  localStorage.removeItem(STORAGE_KEY)
-  window.dispatchEvent(new Event("mockuser:change"))
 }

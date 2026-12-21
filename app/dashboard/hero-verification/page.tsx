@@ -2,24 +2,24 @@
 
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { Shield, ShieldAlert, CheckCircle, XCircle } from "lucide-react"
 
 export default function HeroVerificationPage() {
   const user = useSessionUser()
-  const adminId = user?.userId
+  const sessionToken = useSessionToken()
 
   const applications =
     useQuery(
       api.natureHeroes.listApplications,
-      adminId && user?.role === "admin" ? { adminId: adminId as any } : "skip",
+      sessionToken && (user?.role === "admin" || user?.role === "super_admin") ? { sessionToken } : "skip",
     ) ?? []
 
   const setApplicationStatus = useMutation(api.natureHeroes.setApplicationStatus)
 
   if (!user) return null
 
-  const isAdmin = user.role === "admin"
+  const isAdmin = (user.role === "admin" || user.role === "super_admin")
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -96,9 +96,9 @@ export default function HeroVerificationPage() {
                       <div className="flex gap-2">
                         <button
                           onClick={() =>
-                            adminId &&
+                            sessionToken &&
                             setApplicationStatus({
-                              adminId: adminId as any,
+                              sessionToken: sessionToken!,
                               applicationId: a._id as any,
                               status: "approved",
                             })
@@ -110,9 +110,9 @@ export default function HeroVerificationPage() {
                         </button>
                         <button
                           onClick={() =>
-                            adminId &&
+                            sessionToken &&
                             setApplicationStatus({
-                              adminId: adminId as any,
+                              sessionToken: sessionToken!,
                               applicationId: a._id as any,
                               status: "rejected",
                             })

@@ -3,7 +3,10 @@
 import { useState, useMemo } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { useSessionUser } from "@/lib/useAuth"
+import { PublicKey } from "@solana/web3.js"
+import { useConnection, useWallet } from "@solana/wallet-adapter-react"
+import { reviewTreeIx, sendWalletIxs, useNaturrePrograms } from "@/lib/solana/client"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { getTreeImage } from "@/lib/treePhotos"
 import {
   CheckCircle,
@@ -27,8 +30,8 @@ type FilterTab = "all" | "pending" | "verified" | "minted" | "mine"
 
 export default function TreeVerificationPage() {
   const user = useSessionUser()
-  const verifierId = user?.userId
-  const isVerifier = user?.role === "nature_hero" || user?.role === "admin"
+  const sessionToken = useSessionToken()
+  const isVerifier = user?.role === "nature_hero" || (user?.role === "admin" || user?.role === "super_admin")
 
   const [activeTab, setActiveTab] = useState<FilterTab>("all")
   const [searchQuery, setSearchQuery] = useState("")
@@ -40,13 +43,17 @@ export default function TreeVerificationPage() {
   const myTrees =
     useQuery(
       api.trees.listMine,
-      user?.walletAddress ? { walletAddress: user.walletAddress } : "skip",
+      sessionToken ? { sessionToken } : "skip",
     ) ?? []
 
-  const updateTreeStatus = useMutation(api.trees.updateStatus)
+  const programs = useNaturrePrograms()
+  const { connection } = useConnection()
+  const wallet = useWallet()
+  const [reviewError, setReviewError] = useState<string | null>(null)
 
   // Use allTrees for verifiers or myTrees for regular users
   const sourceTrees = isVerifier ? allTrees : myTrees
+  const sourceTreesForReview = sourceTrees
 
   // Filtered list based on active tab and search query
   const filteredTrees = useMemo(() => {
@@ -77,22 +84,44 @@ export default function TreeVerificationPage() {
   const mintedCount = sourceTrees.filter((t: any) => t.status === "minted").length
   const mineCount = sourceTrees.filter((t: any) => t.walletAddress === user?.walletAddress).length
 
+  /**
+   * Casts this Nature Hero's on-chain approval, signed by their own wallet.
+   * Status changes only when the programme reaches quorum (two distinct
+   * active Nature Heroes); the indexer then updates this view.
+   */
   async function handleStatusChange(treeId: string, status: "pending" | "verified" | "minted") {
-    if (!verifierId) return
+    setReviewError(null)
+    if (status !== "verified") {
+      setReviewError("Status is set by on-chain consensus and the owner's certificate mint; it cannot be changed here.")
+      return
+    }
+    const tree = (sourceTreesForReview as any[]).find((t: any) => t._id === treeId)
+    if (!tree?.onChainPda) {
+      setReviewError("This tree has not been registered on-chain yet.")
+      return
+    }
+    if (!programs || !wallet.publicKey || !wallet.signTransaction) {
+      setReviewError("Connect the wallet registered as your Nature Hero validator.")
+      return
+    }
     setActionLoadingId(treeId)
     try {
-      await updateTreeStatus({
-        verifierId: verifierId as any,
-        treeId: treeId as any,
-        status,
-      })
-      if (selectedTree && selectedTree._id === treeId) {
-        setSelectedTree({ ...selectedTree, status })
-      }
+      const notes = window.prompt("Field verification notes (kept off-chain; only their hash is recorded):") ?? ""
+      const ix = await reviewTreeIx(programs.naturre, wallet.publicKey, new PublicKey(tree.onChainPda), true, notes)
+      await sendWalletIxs(connection, { publicKey: wallet.publicKey, signTransaction: wallet.signTransaction }, [ix])
+    } catch (e: any) {
+      const msg = String(e?.message ?? e)
+      setReviewError(
+        msg.includes("SelfValidationNotAllowed") ? "You cannot validate your own tree." :
+        msg.includes("ValidatorNotActive") || msg.includes("AccountNotInitialized") ? "Your wallet is not an active on-chain Nature Hero validator." :
+        msg.includes("already in use") ? "You have already reviewed this tree." :
+        msg.includes("TreeNotPending") ? "This tree is no longer pending." : msg,
+      )
     } finally {
       setActionLoadingId(null)
     }
   }
+
 
   if (!user) return null
 
@@ -127,6 +156,11 @@ export default function TreeVerificationPage() {
         )}
       </div>
 
+      {reviewError && (
+        <div role="alert" className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-500">
+          {reviewError}
+        </div>
+      )}
       {/* Summary KPI Cards */}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div
@@ -402,19 +436,12 @@ export default function TreeVerificationPage() {
                               className="flex items-center gap-1.5 rounded-xl bg-[#1db954] px-3.5 py-1.5 text-xs font-bold text-black transition-all hover:bg-[#1db954]/90 hover:scale-105 disabled:opacity-50"
                             >
                               <CheckCircle className="h-3.5 w-3.5" />
-                              <span>{isLoading ? "Verifying..." : "Approve"}</span>
+                              <span>{isLoading ? "Signing vote..." : "Approve (on-chain)"}</span>
                             </button>
                           )}
 
                           {t.status === "verified" && (
-                            <button
-                              disabled={isLoading}
-                              onClick={() => handleStatusChange(t._id, "minted")}
-                              className="flex items-center gap-1.5 rounded-xl bg-[#a78bfa]/20 px-3.5 py-1.5 text-xs font-semibold text-[#a78bfa] transition-colors hover:bg-[#a78bfa]/30 disabled:opacity-50"
-                            >
-                              <Sparkles className="h-3.5 w-3.5" />
-                              <span>{isLoading ? "Minting..." : "Mint NFT"}</span>
-                            </button>
+                            <span className="text-xs font-medium text-muted-foreground">Awaiting owner&apos;s certificate mint</span>
                           )}
 
                           {t.status === "minted" && (
@@ -580,13 +607,7 @@ export default function TreeVerificationPage() {
               {isVerifier && (
                 <div className="flex items-center gap-2">
                   {selectedTree.status !== "pending" && (
-                    <button
-                      disabled={actionLoadingId === selectedTree._id}
-                      onClick={() => handleStatusChange(selectedTree._id, "pending")}
-                      className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                    >
-                      Reset to Pending
-                    </button>
+                    <span className="text-xs font-medium text-muted-foreground">Status follows on-chain consensus</span>
                   )}
 
                   {selectedTree.status === "pending" && (
@@ -596,19 +617,12 @@ export default function TreeVerificationPage() {
                       className="flex items-center gap-1.5 rounded-xl bg-[#1db954] px-5 py-2 text-xs font-bold text-black transition-transform hover:scale-105 disabled:opacity-50"
                     >
                       <CheckCircle className="h-4 w-4" />
-                      <span>{actionLoadingId === selectedTree._id ? "Approving..." : "Approve & Verify"}</span>
+                      <span>{actionLoadingId === selectedTree._id ? "Signing vote..." : "Sign on-chain approval"}</span>
                     </button>
                   )}
 
                   {selectedTree.status === "verified" && (
-                    <button
-                      disabled={actionLoadingId === selectedTree._id}
-                      onClick={() => handleStatusChange(selectedTree._id, "minted")}
-                      className="flex items-center gap-1.5 rounded-xl bg-[#a78bfa] px-5 py-2 text-xs font-bold text-black transition-transform hover:scale-105 disabled:opacity-50"
-                    >
-                      <Sparkles className="h-4 w-4" />
-                      <span>{actionLoadingId === selectedTree._id ? "Minting..." : "Authorize NFT Mint"}</span>
-                    </button>
+                    <span className="text-xs font-medium text-muted-foreground">Awaiting owner&apos;s certificate mint</span>
                   )}
                 </div>
               )}

@@ -1,83 +1,95 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useSession } from "next-auth/react"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { getMockUser, type MockUser } from "@/lib/mockAuth"
+import {
+  SESSION_EVENT,
+  clearSession,
+  getMockUser,
+  getSessionToken,
+  setMockUser,
+  setSession,
+  toSessionUser,
+  type MockUser,
+} from "@/lib/mockAuth"
 
-/**
- * True when the user is authenticated via either a Google session
- * (next-auth) or a session pointer in localStorage.
- */
-export function useIsAuthenticated() {
-  const { data: googleSession, status } = useSession()
-  const [user, setUser] = useState<MockUser | null>(() => getMockUser())
-
+/** The current Convex session token (re-renders on login/logout). */
+export function useSessionToken(): string | null {
+  const [token, setToken] = useState<string | null>(() => getSessionToken())
   useEffect(() => {
-    setUser(getMockUser())
-    const handler = () => setUser(getMockUser())
-    window.addEventListener("mockuser:change", handler)
-    return () => window.removeEventListener("mockuser:change", handler)
+    const refresh = () => setToken(getSessionToken())
+    refresh()
+    window.addEventListener(SESSION_EVENT, refresh)
+    window.addEventListener("storage", refresh)
+    return () => {
+      window.removeEventListener(SESSION_EVENT, refresh)
+      window.removeEventListener("storage", refresh)
+    }
   }, [])
-
-  if (status === "loading") return true // prevent flickering redirects during initial check
-  return Boolean(googleSession?.user || user)
+  return token
 }
 
 /**
- * The current user for role-gated UI.
- *
- * The Convex `users` table is the source of truth for role/profile. The
- * localStorage cache is only a session pointer (userId + wallet) and an
- * offline/loading fallback — the returned role, display name, bio, and
- * avatar come from the DB whenever the user exists there. Falls back to a
- * session synthesized from the Google (next-auth) session otherwise, so
- * Google sign-ins work everywhere the mock user is read.
+ * Exchanges a Google (next-auth) session for a Convex session once.
+ * The email is verified server-side by /api/auth/convex-session.
+ */
+export function useGoogleSessionBridge() {
+  const { data: googleSession, status } = useSession()
+  const token = useSessionToken()
+  const inFlight = useRef(false)
+  useEffect(() => {
+    if (status !== "authenticated" || !googleSession?.user?.email || token || inFlight.current) return
+    inFlight.current = true
+    fetch("/api/auth/convex-session", { method: "POST" })
+      .then(async (r) => (r.ok ? ((await r.json()) as { sessionToken: string }) : null))
+      .then((res) => {
+        if (res?.sessionToken) setSession(res.sessionToken)
+      })
+      .catch(() => {})
+      .finally(() => {
+        inFlight.current = false
+      })
+  }, [status, googleSession, token])
+}
+
+/** True while a session token exists (or Google auth is still resolving, to avoid redirect flicker). */
+export function useIsAuthenticated() {
+  const { status } = useSession()
+  const token = useSessionToken()
+  if (status === "loading") return true
+  if (status === "authenticated" && !token) return true // bridge in progress
+  return Boolean(token)
+}
+
+/**
+ * The current user, resolved server-side from the session token via
+ * `users.me`. The local cache is shown only while the query is loading; an
+ * invalid or expired session clears local state.
  */
 export function useSessionUser(): MockUser | null {
-  const { data: googleSession } = useSession()
-  const [user, setUser] = useState<MockUser | null>(() => getMockUser())
-  const sessionUserId = user?.userId
-  const dbUser = useQuery(
-    api.users.get,
-    sessionUserId && !sessionUserId.startsWith("google-")
-      ? { userId: sessionUserId as any }
-      : "skip",
-  )
+  const token = useSessionToken()
+  const me = useQuery(api.users.me, token ? { sessionToken: token } : "skip")
+  const [cached, setCached] = useState<MockUser | null>(() => getMockUser())
 
   useEffect(() => {
-    const refresh = () => setUser(getMockUser())
-    refresh()
-    window.addEventListener("mockuser:change", refresh)
-    return () => window.removeEventListener("mockuser:change", refresh)
+    const refresh = () => setCached(getMockUser())
+    window.addEventListener(SESSION_EVENT, refresh)
+    return () => window.removeEventListener(SESSION_EVENT, refresh)
   }, [])
 
-  if (user?.userId && dbUser) {
-    return {
-      userId: dbUser._id,
-      walletAddress: dbUser.walletAddress ?? user.walletAddress,
-      role: dbUser.role as MockUser["role"],
-      displayName: dbUser.displayName ?? dbUser.name ?? undefined,
-      bio: dbUser.bio ?? undefined,
-      avatar: dbUser.avatar ?? user.avatar ?? undefined,
-      joinedAt: dbUser.joinedAt,
+  useEffect(() => {
+    if (!token) return
+    if (me === null) clearSession()
+    else if (me) {
+      const fresh = toSessionUser(me)
+      if (JSON.stringify(fresh) !== JSON.stringify(getMockUser())) setMockUser(fresh)
     }
-  }
+  }, [me, token])
 
-  if (user) return user
-
-  if (googleSession?.user) {
-    const email = googleSession.user.email ?? "user"
-    return {
-      userId: `google-${email}`,
-      walletAddress: `google:${email}`,
-      role: "user",
-      displayName: googleSession.user.name ?? email.split("@")[0],
-      avatar: googleSession.user.image ?? undefined,
-      joinedAt: new Date().toISOString(),
-    }
-  }
-
+  if (!token) return null
+  if (me) return toSessionUser(me)
+  if (me === undefined) return cached
   return null
 }

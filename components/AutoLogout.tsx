@@ -3,27 +3,30 @@
 import { useEffect } from "react"
 import { usePathname } from "next/navigation"
 import { useSession, signOut } from "next-auth/react"
-import { getMockUser, disconnectMockWallet } from "@/lib/mockAuth"
+import { useMutation } from "convex/react"
+import { api } from "@/convex/_generated/api"
+import { clearSession, getSessionToken } from "@/lib/mockAuth"
 
 /**
  * Logs the user out whenever the app routes to the landing page (/).
- * Visiting the public home page clears the local session and, if present,
- * the Google (next-auth) session.
+ * Revokes the Convex session server-side, clears local state and ends any
+ * Google (next-auth) session.
  */
 export function AutoLogout() {
   const pathname = usePathname()
   const { data: googleSession, status } = useSession()
+  const logout = useMutation(api.users.logout)
 
   useEffect(() => {
     if (pathname !== "/") return
     if (status === "loading") return
-
-    const hasMock = Boolean(getMockUser())
-    if (hasMock) disconnectMockWallet()
-    if (googleSession) {
-      signOut({ callbackUrl: "/" })
+    const token = getSessionToken()
+    if (token) {
+      logout({ sessionToken: token }).catch(() => {})
+      clearSession()
     }
-  }, [pathname, status, googleSession])
+    if (googleSession) signOut({ callbackUrl: "/" })
+  }, [pathname, status, googleSession, logout])
 
   return null
 }

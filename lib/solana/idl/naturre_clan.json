@@ -1,0 +1,2345 @@
+{
+  "address": "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ",
+  "metadata": {
+    "name": "naturre_clan",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Naturre Clan Identity NFT (non-transferable Token-2022 badge) program"
+  },
+  "instructions": [
+    {
+      "name": "accept_super_admin",
+      "discriminator": [
+        114,
+        111,
+        1,
+        254,
+        112,
+        220,
+        59,
+        209
+      ],
+      "accounts": [
+        {
+          "name": "new_super_admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "init_category",
+      "discriminator": [
+        65,
+        189,
+        58,
+        79,
+        222,
+        156,
+        189,
+        133
+      ],
+      "accounts": [
+        {
+          "name": "config_authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "category",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  116,
+                  101,
+                  103,
+                  111,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "p.category_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "InitCategoryParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialize_clan",
+      "discriminator": [
+        188,
+        112,
+        77,
+        102,
+        174,
+        36,
+        147,
+        63
+      ],
+      "accounts": [
+        {
+          "name": "super_admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program_data",
+          "docs": [
+            "ProgramData of this program (PDA of the upgradeable loader seeded by the program id)."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  4,
+                  126,
+                  105,
+                  34,
+                  28,
+                  18,
+                  58,
+                  180,
+                  215,
+                  165,
+                  143,
+                  24,
+                  19,
+                  138,
+                  67,
+                  153,
+                  66,
+                  202,
+                  176,
+                  136,
+                  137,
+                  215,
+                  142,
+                  0,
+                  212,
+                  99,
+                  1,
+                  7,
+                  158,
+                  245,
+                  178,
+                  147
+                ]
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                2,
+                168,
+                246,
+                145,
+                78,
+                136,
+                161,
+                176,
+                226,
+                16,
+                21,
+                62,
+                247,
+                99,
+                174,
+                43,
+                0,
+                194,
+                185,
+                61,
+                22,
+                193,
+                36,
+                210,
+                192,
+                83,
+                122,
+                16,
+                4,
+                128,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "InitializeClanParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "mint_clan_badge",
+      "discriminator": [
+        156,
+        60,
+        215,
+        107,
+        139,
+        157,
+        112,
+        115
+      ],
+      "accounts": [
+        {
+          "name": "wallet",
+          "docs": [
+            "Wallet that receives the badge and pays rent/fee. Must be the wallet the attestor verified."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "attestor",
+          "docs": [
+            "Naturre attestor co-signature = proof of registered account + verified wallet link."
+          ],
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "category",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  116,
+                  101,
+                  103,
+                  111,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "args.category_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "membership",
+          "docs": [
+            "Permanent entitlement record. `init` fails if the account already claimed this category,",
+            "regardless of wallet, token possession, burn or revocation."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  115,
+                  104,
+                  105,
+                  112
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "args.account_hash"
+              },
+              {
+                "kind": "arg",
+                "path": "args.category_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "badge_mint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  97,
+                  100,
+                  103,
+                  101,
+                  95,
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "membership"
+              }
+            ]
+          }
+        },
+        {
+          "name": "badge_token_account",
+          "docs": [
+            "which validates the derivation."
+          ],
+          "writable": true
+        },
+        {
+          "name": "price_update",
+          "optional": true
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "MintBadgeArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "propose_super_admin",
+      "discriminator": [
+        80,
+        171,
+        2,
+        16,
+        2,
+        94,
+        240,
+        159
+      ],
+      "accounts": [
+        {
+          "name": "super_admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "proposed",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "restore_membership",
+      "discriminator": [
+        200,
+        128,
+        61,
+        200,
+        162,
+        28,
+        183,
+        118
+      ],
+      "accounts": [
+        {
+          "name": "moderation_authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "membership",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  115,
+                  104,
+                  105,
+                  112
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "membership.account_hash",
+                "account": "Membership"
+              },
+              {
+                "kind": "account",
+                "path": "membership.category_id",
+                "account": "Membership"
+              }
+            ]
+          }
+        },
+        {
+          "name": "status_record",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "reason_code",
+          "type": "u16"
+        },
+        {
+          "name": "case_ref",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "revoke_membership",
+      "discriminator": [
+        109,
+        67,
+        109,
+        170,
+        189,
+        213,
+        233,
+        204
+      ],
+      "accounts": [
+        {
+          "name": "moderation_authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "membership",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  109,
+                  98,
+                  101,
+                  114,
+                  115,
+                  104,
+                  105,
+                  112
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "membership.account_hash",
+                "account": "Membership"
+              },
+              {
+                "kind": "account",
+                "path": "membership.category_id",
+                "account": "Membership"
+              }
+            ]
+          }
+        },
+        {
+          "name": "status_record",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "reason_code",
+          "type": "u16"
+        },
+        {
+          "name": "case_ref",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_authority",
+      "discriminator": [
+        133,
+        250,
+        37,
+        21,
+        110,
+        163,
+        26,
+        121
+      ],
+      "accounts": [
+        {
+          "name": "super_admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "role",
+          "type": {
+            "defined": {
+              "name": "AuthorityRole"
+            }
+          }
+        },
+        {
+          "name": "new_authority",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_fee_config",
+      "discriminator": [
+        221,
+        222,
+        52,
+        206,
+        114,
+        198,
+        64,
+        91
+      ],
+      "accounts": [
+        {
+          "name": "fee_authority",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "fee",
+          "type": {
+            "defined": {
+              "name": "FeeConfig"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_max_total_supply",
+      "discriminator": [
+        249,
+        164,
+        34,
+        254,
+        160,
+        89,
+        214,
+        12
+      ],
+      "accounts": [
+        {
+          "name": "super_admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "max_total_supply",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "set_pause",
+      "discriminator": [
+        63,
+        32,
+        154,
+        2,
+        56,
+        103,
+        79,
+        45
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "is_paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "update_category",
+      "discriminator": [
+        249,
+        192,
+        204,
+        253,
+        57,
+        132,
+        107,
+        44
+      ],
+      "accounts": [
+        {
+          "name": "config_authority",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  110,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "category",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  116,
+                  101,
+                  103,
+                  111,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "category.category_id",
+                "account": "ClanCategory"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "enabled",
+          "type": "bool"
+        },
+        {
+          "name": "collection_uri",
+          "type": {
+            "option": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "ClanCategory",
+      "discriminator": [
+        44,
+        43,
+        231,
+        109,
+        23,
+        167,
+        212,
+        203
+      ]
+    },
+    {
+      "name": "ClanConfig",
+      "discriminator": [
+        245,
+        166,
+        210,
+        55,
+        115,
+        5,
+        190,
+        45
+      ]
+    },
+    {
+      "name": "Membership",
+      "discriminator": [
+        231,
+        141,
+        180,
+        98,
+        109,
+        168,
+        175,
+        166
+      ]
+    },
+    {
+      "name": "MembershipStatusRecord",
+      "discriminator": [
+        57,
+        171,
+        11,
+        121,
+        39,
+        76,
+        8,
+        242
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "AuthorityUpdated",
+      "discriminator": [
+        133,
+        207,
+        24,
+        122,
+        14,
+        234,
+        91,
+        34
+      ]
+    },
+    {
+      "name": "BadgeMinted",
+      "discriminator": [
+        53,
+        227,
+        68,
+        72,
+        115,
+        78,
+        25,
+        14
+      ]
+    },
+    {
+      "name": "CategoryInitialized",
+      "discriminator": [
+        235,
+        251,
+        56,
+        131,
+        184,
+        183,
+        147,
+        224
+      ]
+    },
+    {
+      "name": "CategoryUpdated",
+      "discriminator": [
+        127,
+        35,
+        182,
+        218,
+        11,
+        225,
+        65,
+        230
+      ]
+    },
+    {
+      "name": "ClanInitialized",
+      "discriminator": [
+        101,
+        54,
+        6,
+        239,
+        75,
+        180,
+        214,
+        192
+      ]
+    },
+    {
+      "name": "FeeCharged",
+      "discriminator": [
+        10,
+        15,
+        44,
+        253,
+        165,
+        0,
+        86,
+        248
+      ]
+    },
+    {
+      "name": "FeeConfigUpdated",
+      "discriminator": [
+        45,
+        50,
+        42,
+        173,
+        193,
+        67,
+        52,
+        244
+      ]
+    },
+    {
+      "name": "MaxTotalSupplyUpdated",
+      "discriminator": [
+        184,
+        34,
+        114,
+        10,
+        170,
+        30,
+        0,
+        50
+      ]
+    },
+    {
+      "name": "MembershipRegistered",
+      "discriminator": [
+        106,
+        132,
+        75,
+        199,
+        38,
+        61,
+        64,
+        80
+      ]
+    },
+    {
+      "name": "MembershipStatusChanged",
+      "discriminator": [
+        32,
+        116,
+        56,
+        62,
+        235,
+        232,
+        150,
+        77
+      ]
+    },
+    {
+      "name": "PauseToggled",
+      "discriminator": [
+        105,
+        215,
+        89,
+        53,
+        198,
+        232,
+        136,
+        161
+      ]
+    },
+    {
+      "name": "SuperAdminAccepted",
+      "discriminator": [
+        168,
+        116,
+        250,
+        7,
+        111,
+        56,
+        184,
+        103
+      ]
+    },
+    {
+      "name": "SuperAdminProposed",
+      "discriminator": [
+        36,
+        133,
+        89,
+        167,
+        98,
+        3,
+        222,
+        124
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "NotUpgradeAuthority",
+      "msg": "Signer is not the program upgrade authority."
+    },
+    {
+      "code": 6001,
+      "name": "InvalidProgramData",
+      "msg": "Program data account does not belong to this program."
+    },
+    {
+      "code": 6002,
+      "name": "Unauthorized",
+      "msg": "Signer does not hold the required authority."
+    },
+    {
+      "code": 6003,
+      "name": "NoPendingSuperAdmin",
+      "msg": "No pending super admin transfer for this signer."
+    },
+    {
+      "code": 6004,
+      "name": "Paused",
+      "msg": "Clan minting is paused."
+    },
+    {
+      "code": 6005,
+      "name": "InvalidAttestor",
+      "msg": "Attestation signer is not the configured Naturre attestor."
+    },
+    {
+      "code": 6006,
+      "name": "CategoryDisabled",
+      "msg": "This category is disabled."
+    },
+    {
+      "code": 6007,
+      "name": "CategorySupplyExhausted",
+      "msg": "This category has reached its mint limit."
+    },
+    {
+      "code": 6008,
+      "name": "TotalSupplyExhausted",
+      "msg": "The collection has reached its total mint limit."
+    },
+    {
+      "code": 6009,
+      "name": "SupplyAllocationExceeded",
+      "msg": "Category supply allocation would exceed the total supply cap."
+    },
+    {
+      "code": 6010,
+      "name": "InvalidSupply",
+      "msg": "Invalid supply value."
+    },
+    {
+      "code": 6011,
+      "name": "InvalidCategoryText",
+      "msg": "Invalid category name, symbol or title."
+    },
+    {
+      "code": 6012,
+      "name": "InvalidMetadataUri",
+      "msg": "Metadata URI must be a non-empty ipfs:// URI within the length limit."
+    },
+    {
+      "code": 6013,
+      "name": "InvalidAccountHash",
+      "msg": "Account identity hash must not be zero."
+    },
+    {
+      "code": 6014,
+      "name": "InvalidStatusTransition",
+      "msg": "Membership is not in a state that allows this transition."
+    },
+    {
+      "code": 6015,
+      "name": "InvalidFeeConfig",
+      "msg": "Fee configuration is invalid."
+    },
+    {
+      "code": 6016,
+      "name": "PriceAccountRequired",
+      "msg": "A SOL/USD price update account is required while the fee is enabled."
+    },
+    {
+      "code": 6017,
+      "name": "InvalidTreasury",
+      "msg": "The treasury account is missing or does not match the configured treasury."
+    },
+    {
+      "code": 6018,
+      "name": "InvalidPriceAccount",
+      "msg": "Price account is not a valid Pyth PriceUpdateV2 account."
+    },
+    {
+      "code": 6019,
+      "name": "PriceNotFullyVerified",
+      "msg": "Price update is not fully verified."
+    },
+    {
+      "code": 6020,
+      "name": "PriceFeedMismatch",
+      "msg": "Price feed does not match the approved SOL/USD feed."
+    },
+    {
+      "code": 6021,
+      "name": "StalePrice",
+      "msg": "The SOL/USD price quote is stale."
+    },
+    {
+      "code": 6022,
+      "name": "InvalidPrice",
+      "msg": "The SOL/USD price is invalid."
+    },
+    {
+      "code": 6023,
+      "name": "PriceConfidenceTooWide",
+      "msg": "The SOL/USD price confidence interval is too wide."
+    },
+    {
+      "code": 6024,
+      "name": "FeeOutOfBounds",
+      "msg": "Computed fee is outside the approved bounds."
+    },
+    {
+      "code": 6025,
+      "name": "MathOverflow",
+      "msg": "Arithmetic overflow."
+    }
+  ],
+  "types": [
+    {
+      "name": "AuthorityRole",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Config"
+          },
+          {
+            "name": "Fee"
+          },
+          {
+            "name": "Moderation"
+          },
+          {
+            "name": "Pause"
+          },
+          {
+            "name": "Attestor"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AuthorityUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "role",
+            "type": {
+              "defined": {
+                "name": "AuthorityRole"
+              }
+            }
+          },
+          {
+            "name": "previous",
+            "type": "pubkey"
+          },
+          {
+            "name": "new_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "actor",
+            "type": "pubkey"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BadgeMinted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "membership",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "token_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "category_id",
+            "type": "u16"
+          },
+          {
+            "name": "serial",
+            "type": "u32"
+          },
+          {
+            "name": "metadata_uri",
+            "type": "string"
+          },
+          {
+            "name": "category_minted",
+            "type": "u32"
+          },
+          {
+            "name": "total_minted",
+            "type": "u32"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CategoryInitialized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "category_id",
+            "type": "u16"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "symbol",
+            "type": "string"
+          },
+          {
+            "name": "max_supply",
+            "type": "u32"
+          },
+          {
+            "name": "collection_uri",
+            "type": "string"
+          },
+          {
+            "name": "actor",
+            "type": "pubkey"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CategoryUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "category_id",
+            "type": "u16"
+          },
+          {
+            "name": "enabled",
+            "type": "bool"
+          },
+          {
+            "name": "collection_uri",
+            "type": "string"
+          },
+          {
+            "name": "actor",
+            "type": "pubkey"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClanCategory",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "category_id",
+            "type": "u16"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "symbol",
+            "type": "string"
+          },
+          {
+            "name": "guardian_title",
+            "type": "string"
+          },
+          {
+            "name": "enabled",
+            "type": "bool"
+          },
+          {
+            "name": "max_supply",
+            "docs": [
+              "Immutable after initialization."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "minted",
+            "docs": [
+              "Successful historical mints. Never decremented."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "collection_uri",
+            "docs": [
+              "ipfs:// URI of the collection-level metadata document."
+            ],
+            "type": "string"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClanConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "super_admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "pending_super_admin",
+            "type": {
+              "option": "pubkey"
+            }
+          },
+          {
+            "name": "config_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "fee_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "moderation_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "pause_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "attestor",
+            "docs": [
+              "Naturre backend key that co-signs mints after verifying account registration + linked wallet."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "is_paused",
+            "type": "bool"
+          },
+          {
+            "name": "max_total_supply",
+            "type": "u32"
+          },
+          {
+            "name": "allocated_supply",
+            "docs": [
+              "Sum of max_supply over all categories (cannot exceed max_total_supply)."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "total_minted",
+            "type": "u32"
+          },
+          {
+            "name": "category_count",
+            "type": "u16"
+          },
+          {
+            "name": "fee",
+            "type": {
+              "defined": {
+                "name": "FeeConfig"
+              }
+            }
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                64
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClanInitialized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "super_admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "attestor",
+            "type": "pubkey"
+          },
+          {
+            "name": "max_total_supply",
+            "type": "u32"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FeeCharged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "membership",
+            "type": "pubkey"
+          },
+          {
+            "name": "payer",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury",
+            "type": "pubkey"
+          },
+          {
+            "name": "lamports",
+            "type": "u64"
+          },
+          {
+            "name": "usd_micros",
+            "type": "u64"
+          },
+          {
+            "name": "price",
+            "type": "i64"
+          },
+          {
+            "name": "exponent",
+            "type": "i32"
+          },
+          {
+            "name": "publish_time",
+            "type": "i64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FeeConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mode",
+            "type": {
+              "defined": {
+                "name": "FeeMode"
+              }
+            }
+          },
+          {
+            "name": "usd_micros",
+            "docs": [
+              "Fee in USD micro-units (1_000_000 = USD $1.00)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "price_feed_id",
+            "docs": [
+              "Approved Pyth price feed id (SOL/USD)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "max_price_age_secs",
+            "type": "u32"
+          },
+          {
+            "name": "max_conf_bps",
+            "docs": [
+              "Maximum confidence interval as basis points of price."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "min_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "max_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "treasury",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FeeConfigUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "actor",
+            "type": "pubkey"
+          },
+          {
+            "name": "fee",
+            "type": {
+              "defined": {
+                "name": "FeeConfig"
+              }
+            }
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FeeMode",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Disabled"
+          },
+          {
+            "name": "PythSolUsd"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InitCategoryParams",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "category_id",
+            "type": "u16"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "symbol",
+            "type": "string"
+          },
+          {
+            "name": "guardian_title",
+            "type": "string"
+          },
+          {
+            "name": "max_supply",
+            "type": "u32"
+          },
+          {
+            "name": "collection_uri",
+            "type": "string"
+          },
+          {
+            "name": "enabled",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InitializeClanParams",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "config_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "fee_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "moderation_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "pause_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "attestor",
+            "type": "pubkey"
+          },
+          {
+            "name": "max_total_supply",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MaxTotalSupplyUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "actor",
+            "type": "pubkey"
+          },
+          {
+            "name": "max_total_supply",
+            "type": "u32"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Membership",
+      "docs": [
+        "Permanent record: one per (Naturre account hash, category). Never closed."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "account_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "category_id",
+            "type": "u16"
+          },
+          {
+            "name": "serial",
+            "type": "u32"
+          },
+          {
+            "name": "wallet",
+            "docs": [
+              "Wallet that minted (initial holder). Current holder is derived from the token account."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "metadata_uri",
+            "type": "string"
+          },
+          {
+            "name": "minted_at",
+            "type": "i64"
+          },
+          {
+            "name": "minted_slot",
+            "type": "u64"
+          },
+          {
+            "name": "fee_paid_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "MembershipStatus"
+              }
+            }
+          },
+          {
+            "name": "status_seq",
+            "type": "u32"
+          },
+          {
+            "name": "revocation_count",
+            "type": "u16"
+          },
+          {
+            "name": "restoration_count",
+            "type": "u16"
+          },
+          {
+            "name": "last_status_change_at",
+            "type": "i64"
+          },
+          {
+            "name": "last_reason_code",
+            "type": "u16"
+          },
+          {
+            "name": "last_case_ref",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "last_actor",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MembershipRegistered",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "membership",
+            "type": "pubkey"
+          },
+          {
+            "name": "account_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "category_id",
+            "type": "u16"
+          },
+          {
+            "name": "serial",
+            "type": "u32"
+          },
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MembershipStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Active"
+          },
+          {
+            "name": "Revoked"
+          },
+          {
+            "name": "Restored"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MembershipStatusChanged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "membership",
+            "type": "pubkey"
+          },
+          {
+            "name": "category_id",
+            "type": "u16"
+          },
+          {
+            "name": "from",
+            "type": {
+              "defined": {
+                "name": "MembershipStatus"
+              }
+            }
+          },
+          {
+            "name": "to",
+            "type": {
+              "defined": {
+                "name": "MembershipStatus"
+              }
+            }
+          },
+          {
+            "name": "reason_code",
+            "type": "u16"
+          },
+          {
+            "name": "case_ref",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "actor",
+            "type": "pubkey"
+          },
+          {
+            "name": "seq",
+            "type": "u32"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MembershipStatusRecord",
+      "docs": [
+        "Append-only status history entry."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "membership",
+            "type": "pubkey"
+          },
+          {
+            "name": "seq",
+            "type": "u32"
+          },
+          {
+            "name": "from",
+            "type": {
+              "defined": {
+                "name": "MembershipStatus"
+              }
+            }
+          },
+          {
+            "name": "to",
+            "type": {
+              "defined": {
+                "name": "MembershipStatus"
+              }
+            }
+          },
+          {
+            "name": "reason_code",
+            "type": "u16"
+          },
+          {
+            "name": "case_ref",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "actor",
+            "type": "pubkey"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MintBadgeArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "account_hash",
+            "docs": [
+              "HMAC-derived, fixed-length Naturre account identity (no PII on-chain)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "category_id",
+            "type": "u16"
+          },
+          {
+            "name": "metadata_uri",
+            "docs": [
+              "ipfs:// metadata URI produced by the Naturre generation pipeline (attestor-approved)."
+            ],
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PauseToggled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "actor",
+            "type": "pubkey"
+          },
+          {
+            "name": "is_paused",
+            "type": "bool"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SuperAdminAccepted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "previous",
+            "type": "pubkey"
+          },
+          {
+            "name": "new_super_admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SuperAdminProposed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "current",
+            "type": "pubkey"
+          },
+          {
+            "name": "proposed",
+            "type": "pubkey"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    }
+  ]
+}

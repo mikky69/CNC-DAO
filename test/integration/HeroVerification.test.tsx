@@ -11,8 +11,10 @@ const mockUser = {
   displayName: "Super Admin",
 }
 
+const SESSION = "a".repeat(64)
 vi.mock("@/lib/useAuth", () => ({
   useSessionUser: () => mockUser,
+  useSessionToken: () => SESSION,
 }))
 
 // Mock Convex
@@ -71,7 +73,7 @@ describe("Nature Hero Verification Flow", () => {
     fireEvent.click(approveBtn)
 
     expect(mockSetApplicationStatus).toHaveBeenCalledWith({
-      adminId: "admin-1",
+      sessionToken: SESSION,
       applicationId: "app-1",
       status: "approved",
     })
@@ -84,7 +86,7 @@ describe("Nature Hero Verification Flow", () => {
     fireEvent.click(rejectBtn)
 
     expect(mockSetApplicationStatus).toHaveBeenCalledWith({
-      adminId: "admin-1",
+      sessionToken: SESSION,
       applicationId: "app-1",
       status: "rejected",
     })

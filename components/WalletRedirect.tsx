@@ -1,32 +1,51 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useWallet } from "@solana/wallet-adapter-react"
 import { useMutation } from "convex/react"
+import bs58 from "bs58"
 import { api } from "@/convex/_generated/api"
+import { setSession } from "@/lib/mockAuth"
 
 /**
- * WalletRedirect — mount ONLY on pages where you explicitly want to redirect
- * after wallet connection (i.e. the /connect-wallet page). Do NOT put this
- * on the homepage or dashboard — it will cause a redirect loop since the
- * wallet stays connected across pages.
+ * Sign in with a Solana wallet. After the wallet connects, the user signs a
+ * one-time challenge message (no transaction, no fee); Convex verifies the
+ * ed25519 signature before issuing a session. Connecting alone grants nothing.
+ *
+ * Mount ONLY on /connect-wallet (the wallet stays connected across pages).
  */
 export function WalletRedirect() {
-  const { connected, publicKey } = useWallet()
+  const { connected, publicKey, signMessage, disconnect } = useWallet()
   const router = useRouter()
-  const connectWalletMutation = useMutation(api.users.connectWallet)
-  const hasRedirected = useRef(false)
+  const requestChallenge = useMutation(api.wallets.requestLoginChallenge)
+  const verifyLogin = useMutation(api.wallets.verifyLogin)
+  const started = useRef(false)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!connected || !publicKey || hasRedirected.current) return
-    hasRedirected.current = true
-    const address = publicKey.toBase58()
-    connectWalletMutation({ walletAddress: address }).catch((err) =>
-      console.error("Wallet save error:", err)
-    )
-    router.push("/dashboard")
+    if (!connected || !publicKey || started.current) return
+    started.current = true
+    const wallet = publicKey.toBase58()
+    ;(async () => {
+      try {
+        if (!signMessage) throw new Error("This wallet does not support message signing.")
+        const ch = await requestChallenge({ wallet })
+        const sig = await signMessage(new TextEncoder().encode(ch.message))
+        const res = await verifyLogin({ wallet, nonce: ch.nonce, signature: bs58.encode(sig) })
+        setSession(res.sessionToken, res.user)
+        router.push("/dashboard")
+      } catch (e: any) {
+        setError(e?.data ?? e?.message ?? "Wallet sign-in failed")
+        started.current = false
+        disconnect().catch(() => {})
+      }
+    })()
   }, [connected, publicKey]) // eslint-disable-line
 
-  return null
+  return error ? (
+    <p role="alert" className="mt-4 text-center text-xs text-red-500">
+      {error}
+    </p>
+  ) : null
 }

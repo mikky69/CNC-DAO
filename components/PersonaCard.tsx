@@ -2,25 +2,23 @@
 
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import {
-  getMockUser,
-  setAvatar,
-  resizeImage,
-  type MockUser,
-  type UserRole,
-} from "@/lib/mockAuth"
+import { useMutation } from "convex/react"
+import { api } from "@/convex/_generated/api"
+import { getMockUser, getSessionToken, resizeImage, type MockUser, type UserRole } from "@/lib/mockAuth"
 
 const roleLabel: Record<UserRole, { label: string; color: string }> = {
   user: { label: "Registered User", color: "var(--muted-foreground)" },
   nature_hero_pending: { label: "Nature Hero — Pending Review", color: "#f0a830" },
   nature_hero: { label: "Nature Hero", color: "#1db954" },
   admin: { label: "Admin", color: "#a78bfa" },
+  super_admin: { label: "Super Admin", color: "#c084fc" },
 }
 
 export function PersonaCard() {
   const [user, setUser] = useState<MockUser | null | undefined>(undefined)
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const updateProfile = useMutation(api.users.updateProfile)
 
   useEffect(() => {
     setUser(getMockUser())
@@ -35,7 +33,8 @@ export function PersonaCard() {
     setUploading(true)
     try {
       const dataUrl = await resizeImage(file)
-      setAvatar(dataUrl)
+      const token = getSessionToken()
+      if (token) await updateProfile({ sessionToken: token, avatar: dataUrl })
     } finally {
       setUploading(false)
     }

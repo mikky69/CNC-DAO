@@ -52,14 +52,14 @@ export function getBadges(user: MockUser, myTrees: RegisteredTree[] = []): Badge
       id: "nature-hero",
       title: "Nature Hero",
       description: "Approved as a Nature Hero validator",
-      earned: user.role === "nature_hero" || user.role === "admin",
+      earned: user.role === "nature_hero" || (user.role === "admin" || user.role === "super_admin"),
       icon: "star",
     },
     {
       id: "admin",
       title: "CNC DAO Admin",
       description: "Platform administrator",
-      earned: user.role === "admin",
+      earned: (user.role === "admin" || user.role === "super_admin"),
       icon: "crown",
     },
   ]

@@ -1,678 +1,788 @@
-import { mutation, query } from "./_generated/server"
-import { v } from "convex/values"
-
-// ─── Authorization Helper ───────────────────────────────────────────────────
-
 /**
- * Validates that the mutation is invoked by an authorized indexer daemon.
- * If INDEXER_SYNC_SECRET is set in the Convex environment, callers must provide
- * a matching syncSecret argument.
+ * Indexer → Convex synchronisation.
+ *
+ * Every mutation here requires INDEXER_SYNC_SECRET and FAILS CLOSED when the
+ * secret is not configured. Rows written here are a cache of on-chain state:
+ * the Solana programmes remain the authority for ownership, supply,
+ * verification consensus and mint history. The reconciler can always rebuild
+ * these rows from chain.
+ *
+ * Event payload convention (produced by server/indexer/normalize.ts):
+ *  - keys camelCase; pubkeys base58; [u8; N] arrays lowercase hex;
+ *  - u64/i64 as decimal strings; u8/u16/u32 as numbers;
+ *  - enums as snake_case strings ("at_risk"); Option::None as null.
  */
-function assertAuthorizedSync(syncSecret?: string) {
-  const configuredSecret = process.env.INDEXER_SYNC_SECRET
-  if (configuredSecret && configuredSecret !== syncSecret) {
-    throw new Error("Unauthorized: Invalid or missing indexer sync secret")
+import { v, ConvexError } from "convex/values"
+import { mutation, query } from "./_generated/server"
+import type { MutationCtx } from "./_generated/server"
+import type { Doc } from "./_generated/dataModel"
+import { assertIndexerSecret } from "./lib/auth"
+
+type Data = Record<string, any>
+type EventCtx = { program: string; name: string; signature: string; slot: number; blockTime: number; data: Data }
+
+const MILESTONE_NAMES = ["First Root", "Grove Builder", "Forest Guardian"]
+
+function iso(ts: unknown, fallbackSecs: number) {
+  const n = Number(ts ?? fallbackSecs)
+  return new Date((Number.isFinite(n) && n > 0 ? n : fallbackSecs) * 1000).toISOString()
+}
+
+function str(x: unknown): string {
+  if (typeof x !== "string" || !x) throw new ConvexError("Malformed event payload")
+  return x
+}
+
+function certificateIdString(n: number) {
+  return `NTR-CERT-${String(n).padStart(6, "0")}`
+}
+
+async function bumpStat(ctx: MutationCtx, key: string, delta: number) {
+  const row = await ctx.db
+    .query("stats")
+    .withIndex("by_key", (q) => q.eq("key", key))
+    .first()
+  const now = new Date().toISOString()
+  if (row) await ctx.db.patch(row._id, { value: Math.max(0, row.value + delta), updatedAt: now })
+  else await ctx.db.insert("stats", { key, value: Math.max(0, delta), updatedAt: now })
+}
+
+async function mergeProgramConfig(ctx: MutationCtx, e: EventCtx, fields: Data) {
+  const row = await ctx.db
+    .query("programConfigs")
+    .withIndex("by_program", (q) => q.eq("program", e.program))
+    .first()
+  const now = new Date().toISOString()
+  if (row && row.lastSyncedSlot > e.slot) return // older than what we hold
+  const merged = { ...(row ? JSON.parse(row.data) : {}), ...fields }
+  const isPaused = typeof fields.isPaused === "boolean" ? fields.isPaused : row?.isPaused
+  if (row) await ctx.db.patch(row._id, { data: JSON.stringify(merged), isPaused, lastSyncedSlot: e.slot, updatedAt: now })
+  else await ctx.db.insert("programConfigs", { program: e.program, data: JSON.stringify(merged), isPaused, lastSyncedSlot: e.slot, updatedAt: now })
+}
+
+async function confirmMintRecord(ctx: MutationCtx, expectedAccount: string, signature: string, assetAddress?: string) {
+  const records = await ctx.db
+    .query("mintRecords")
+    .withIndex("by_expectedAccount", (q) => q.eq("expectedAccount", expectedAccount))
+    .collect()
+  const now = new Date().toISOString()
+  for (const r of records) {
+    if (r.status === "confirmed") continue
+    await ctx.db.patch(r._id, { status: "confirmed", txSignature: signature, assetAddress, updatedAt: now })
   }
 }
 
-// ─── Protocol Configuration Sync ─────────────────────────────────────────────
+async function treeByPda(ctx: MutationCtx, pda: string) {
+  return ctx.db
+    .query("trees")
+    .withIndex("by_onChainPda", (q) => q.eq("onChainPda", pda))
+    .first()
+}
 
-export const syncProtocolInitialized = mutation({
-  args: {
-    adminAuthority: v.string(),
-    feeTreasury: v.string(),
-    requiredApprovals: v.number(),
-    protocolFeeLamports: v.string(),
-    slot: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
+async function userByAccountHash(ctx: MutationCtx, accountHash: string) {
+  return ctx.db
+    .query("users")
+    .withIndex("by_accountHash", (q) => q.eq("accountHash", accountHash))
+    .first()
+}
 
-    const existing = await ctx.db
-      .query("protocolConfigs")
-      .withIndex("by_adminAuthority", (q) => q.eq("adminAuthority", args.adminAuthority))
-      .first()
+// ─── naturre (certificate programme) ────────────────────
 
-    if (existing) {
+async function applyNaturre(ctx: MutationCtx, e: EventCtx): Promise<"applied" | "ignored"> {
+  const d = e.data
+  const at = iso(d.timestamp, e.blockTime)
+  switch (e.name) {
+    case "ProtocolInitialized":
+      await mergeProgramConfig(ctx, e, {
+        superAdmin: d.superAdmin,
+        attestor: d.attestor,
+        requiredApprovals: d.requiredApprovals,
+        requireClanMembership: d.requireClanMembership,
+        isPaused: false,
+        initializedAt: at,
+      })
+      return "applied"
+    case "ConfigUpdated":
+      await mergeProgramConfig(ctx, e, {
+        requiredApprovals: d.requiredApprovals,
+        requireClanMembership: d.requireClanMembership,
+        certificateFeeMode: d.certificateFeeMode,
+      })
+      return "applied"
+    case "ProtocolPauseToggled":
+      await mergeProgramConfig(ctx, e, { isPaused: Boolean(d.isPaused) })
+      return "applied"
+    case "RoleUpdated":
+      await mergeProgramConfig(ctx, e, { [`role_${d.role}`]: d.newAuthority })
+      return "applied"
+    case "SuperAdminProposed":
+      await mergeProgramConfig(ctx, e, { pendingSuperAdmin: d.proposed })
+      return "applied"
+    case "SuperAdminAccepted":
+      await mergeProgramConfig(ctx, e, { superAdmin: d.newSuperAdmin, pendingSuperAdmin: null })
+      return "applied"
+    case "TreeCollectionInitialized":
+      await mergeProgramConfig(ctx, e, { treeCollection: d.collection, treeCollectionUri: d.uri })
+      return "applied"
+    case "MilestoneCollectionInitialized":
+      await mergeProgramConfig(ctx, e, { badgeCollection: d.collection, badgeCollectionUri: d.uri })
+      return "applied"
+
+    case "ValidatorApproved": {
+      const wallet = str(d.validator)
+      const accountHash = str(d.accountHash)
+      const user = await userByAccountHash(ctx, accountHash)
+      const existing = await ctx.db
+        .query("onChainValidators")
+        .withIndex("by_wallet", (q) => q.eq("wallet", wallet))
+        .first()
+      const row = {
+        wallet,
+        accountHash,
+        userId: user?._id,
+        isActive: true,
+        badgeAsset: d.badgeAsset ?? undefined,
+        approvedAt: at,
+        revokedAt: undefined,
+        lastSyncedSlot: e.slot,
+      }
+      if (existing) await ctx.db.patch(existing._id, row)
+      else await ctx.db.insert("onChainValidators", row)
+      if (user) {
+        await ctx.db.patch(user._id, {
+          isValidatorActive: true,
+          validatorApprovedAt: at,
+          badgeAsset: d.badgeAsset ?? undefined,
+        })
+      }
+      return "applied"
+    }
+    case "ValidatorRevoked": {
+      const wallet = str(d.validator)
+      const existing = await ctx.db
+        .query("onChainValidators")
+        .withIndex("by_wallet", (q) => q.eq("wallet", wallet))
+        .first()
+      if (existing) {
+        await ctx.db.patch(existing._id, { isActive: false, revokedAt: at, lastSyncedSlot: e.slot })
+        if (existing.userId) await ctx.db.patch(existing.userId, { isValidatorActive: false })
+      }
+      return "applied"
+    }
+
+    case "TreeSubmitted": {
+      const treePda = str(d.treePda)
+      const treeIdHex = str(d.treeId)
+      const tree =
+        (await ctx.db
+          .query("trees")
+          .withIndex("by_treeIdBytesHex", (q) => q.eq("treeIdBytesHex", treeIdHex))
+          .first()) ?? (await treeByPda(ctx, treePda))
+      if (!tree) {
+        throw new ConvexError(`TreeSubmitted for unknown tree id ${treeIdHex}`)
+      }
+      const firstTime = !tree.onChainPda
+      await ctx.db.patch(tree._id, {
+        onChainPda: treePda,
+        onChainStatus: "pending",
+        registrationStatus: "registered",
+        submissionTx: e.signature,
+        submissionSlot: e.slot,
+        evidenceHashHex: d.evidenceHash,
+        publicMetadataCid: d.metadataCid,
+        replacesTreePda: d.replaces ?? undefined,
+        approvalsCount: 0,
+        rejectionsCount: 0,
+        lastSyncedSlot: e.slot,
+        lastSyncedAt: new Date().toISOString(),
+      })
+      await confirmMintRecord(ctx, treePda, e.signature)
+      if (firstTime) {
+        await bumpStat(ctx, "total_trees", 1)
+        await bumpStat(ctx, "pending_trees", 1)
+      }
+      return "applied"
+    }
+    case "TreeReviewed": {
+      const tree = await treeByPda(ctx, str(d.treePda))
+      if (!tree) throw new ConvexError(`TreeReviewed for unknown tree ${d.treePda}`)
+      if ((tree.lastSyncedSlot ?? 0) > e.slot) return "ignored"
+      const newStatus = String(d.newStatus)
+      const wasPending = (tree.onChainStatus ?? "pending") === "pending"
+      await ctx.db.patch(tree._id, {
+        onChainStatus: newStatus,
+        status: newStatus === "verified" ? "verified" : tree.status,
+        approvalsCount: Number(d.approvalsCount),
+        rejectionsCount: Number(d.rejectionsCount),
+        verifiedAt: newStatus === "verified" ? at : tree.verifiedAt,
+        lastSyncedSlot: e.slot,
+        lastSyncedAt: new Date().toISOString(),
+      })
+      const validator = await ctx.db
+        .query("onChainValidators")
+        .withIndex("by_wallet", (q) => q.eq("wallet", str(d.validator)))
+        .first()
+      if (validator?.userId) {
+        const dup = await ctx.db
+          .query("validations")
+          .withIndex("by_txSignature", (q) => q.eq("txSignature", e.signature))
+          .first()
+        if (!dup) {
+          await ctx.db.insert("validations", {
+            treeId: tree._id,
+            validatorId: validator.userId,
+            validatorWallet: validator.wallet,
+            approved: Boolean(d.approved),
+            decision: d.approved ? "approve" : "reject",
+            status: "on_chain",
+            createdAt: at,
+            txSignature: e.signature,
+            slot: e.slot,
+          })
+        }
+      }
+      if (wasPending && newStatus !== "pending") {
+        await bumpStat(ctx, "pending_trees", -1)
+        if (newStatus === "verified") await bumpStat(ctx, "verified_trees", 1)
+      }
+      return "applied"
+    }
+
+    case "CertificateMinted": {
+      const certificatePda = str(d.certificate)
+      const existing = await ctx.db
+        .query("certificates")
+        .withIndex("by_certificatePda", (q) => q.eq("certificatePda", certificatePda))
+        .first()
+      if (existing) return "ignored"
+      const number = Number(d.certificateNumber)
+      const certificateId = certificateIdString(number)
+      await ctx.db.insert("certificates", {
+        certificatePda,
+        certificateNumber: number,
+        certificateId,
+        treePda: str(d.treePda),
+        treeIdHex: str(d.treeId),
+        asset: str(d.asset),
+        initialHolder: str(d.holder),
+        currentHolder: str(d.holder),
+        holderCheckedSlot: e.slot,
+        accountHash: str(d.accountHash),
+        metadataUri: str(d.metadataUri),
+        status: "active",
+        approvers: Array.isArray(d.approvers) ? d.approvers.map(String) : [],
+        mintTx: e.signature,
+        issuedAt: at,
+        updatedAt: new Date().toISOString(),
+      })
+      const tree = await treeByPda(ctx, str(d.treePda))
+      if (tree) {
+        await ctx.db.patch(tree._id, {
+          status: "minted",
+          nftAssetAddress: d.asset,
+          certificatePda,
+          certificateId,
+          certificateStatus: "active",
+          mintTx: e.signature,
+          mintSlot: e.slot,
+          lastSyncedSlot: e.slot,
+          lastSyncedAt: new Date().toISOString(),
+        })
+      }
+      await confirmMintRecord(ctx, certificatePda, e.signature, d.asset)
+      await bumpStat(ctx, "minted_trees", 1)
+      return "applied"
+    }
+    case "CertificateStatusChanged": {
+      const certificatePda = str(d.certificate)
+      const seq = Number(d.seq)
+      const dup = await ctx.db
+        .query("certificateStatusHistory")
+        .withIndex("by_certificate_seq", (q) => q.eq("certificatePda", certificatePda).eq("seq", seq))
+        .first()
+      if (dup) return "ignored"
+      await ctx.db.insert("certificateStatusHistory", {
+        certificatePda,
+        seq,
+        from: String(d.from),
+        to: String(d.to),
+        reasonCode: Number(d.reasonCode),
+        actor: str(d.actor),
+        replacementTree: d.replacementTree ?? undefined,
+        txSignature: e.signature,
+        slot: e.slot,
+        timestamp: at,
+      })
+      const cert = await ctx.db
+        .query("certificates")
+        .withIndex("by_certificatePda", (q) => q.eq("certificatePda", certificatePda))
+        .first()
+      if (cert) await ctx.db.patch(cert._id, { status: String(d.to), updatedAt: new Date().toISOString() })
+      const tree = await treeByPda(ctx, str(d.treePda))
+      if (tree) {
+        await ctx.db.patch(tree._id, {
+          certificateStatus: String(d.to),
+          replacedByTreePda: d.replacementTree ?? tree.replacedByTreePda,
+        })
+      }
+      return "applied"
+    }
+
+    case "MilestoneBadgeClaimed": {
+      const dup = await ctx.db
+        .query("milestoneClaims")
+        .withIndex("by_badgeAsset", (q) => q.eq("badgeAsset", str(d.badgeAsset)))
+        .first()
+      if (dup) return "ignored"
+      const tier = Number(d.tier)
+      await ctx.db.insert("milestoneClaims", {
+        walletAddress: str(d.user),
+        tier,
+        badgeName: MILESTONE_NAMES[tier] ?? `Tier ${tier}`,
+        badgeAsset: str(d.badgeAsset),
+        treesVerified: Number(d.treesVerified),
+        txSignature: e.signature,
+        slot: e.slot,
+        claimedAt: at,
+      })
+      return "applied"
+    }
+    case "MilestoneReached":
+      return "ignored" // informational; claims are tracked via MilestoneBadgeClaimed
+    default:
+      return "ignored"
+  }
+}
+
+// ─── naturre_clan ───────────────────────────────────────
+
+async function applyClan(ctx: MutationCtx, e: EventCtx): Promise<"applied" | "ignored"> {
+  const d = e.data
+  const at = iso(d.timestamp, e.blockTime)
+  const now = new Date().toISOString()
+  switch (e.name) {
+    case "ClanInitialized":
+      await mergeProgramConfig(ctx, e, {
+        superAdmin: d.superAdmin,
+        attestor: d.attestor,
+        maxTotalSupply: d.maxTotalSupply,
+        isPaused: false,
+        initializedAt: at,
+      })
+      return "applied"
+    case "PauseToggled":
+      await mergeProgramConfig(ctx, e, { isPaused: Boolean(d.isPaused) })
+      return "applied"
+    case "MaxTotalSupplyUpdated":
+      await mergeProgramConfig(ctx, e, { maxTotalSupply: d.maxTotalSupply })
+      return "applied"
+    case "FeeConfigUpdated":
+      await mergeProgramConfig(ctx, e, { fee: d.fee })
+      return "applied"
+    case "AuthorityUpdated":
+      await mergeProgramConfig(ctx, e, { [`role_${d.role}`]: d.newAuthority })
+      return "applied"
+    case "SuperAdminProposed":
+      await mergeProgramConfig(ctx, e, { pendingSuperAdmin: d.proposed })
+      return "applied"
+    case "SuperAdminAccepted":
+      await mergeProgramConfig(ctx, e, { superAdmin: d.newSuperAdmin, pendingSuperAdmin: null })
+      return "applied"
+
+    case "CategoryInitialized": {
+      const categoryId = Number(d.categoryId)
+      const existing = await ctx.db
+        .query("clanCategories")
+        .withIndex("by_categoryId", (q) => q.eq("categoryId", categoryId))
+        .first()
+      const row = {
+        categoryId,
+        name: str(d.name),
+        symbol: str(d.symbol),
+        guardianTitle: typeof d.guardianTitle === "string" ? d.guardianTitle : existing?.guardianTitle ?? "",
+        enabled: true,
+        maxSupply: Number(d.maxSupply),
+        minted: existing?.minted ?? 0,
+        collectionUri: str(d.collectionUri),
+        pda: typeof d.categoryPda === "string" ? d.categoryPda : existing?.pda,
+        lastSyncedSlot: e.slot,
+        updatedAt: now,
+      }
+      if (existing) await ctx.db.patch(existing._id, row)
+      else await ctx.db.insert("clanCategories", row)
+      return "applied"
+    }
+    case "CategoryUpdated": {
+      const categoryId = Number(d.categoryId)
+      const existing = await ctx.db
+        .query("clanCategories")
+        .withIndex("by_categoryId", (q) => q.eq("categoryId", categoryId))
+        .first()
+      if (!existing) throw new ConvexError(`CategoryUpdated for unknown category ${categoryId}`)
+      if ((existing.lastSyncedSlot ?? 0) > e.slot) return "ignored"
       await ctx.db.patch(existing._id, {
-        feeTreasury: args.feeTreasury,
-        requiredApprovals: args.requiredApprovals,
-        protocolFeeLamports: args.protocolFeeLamports,
-        lastSyncedSlot: args.slot,
-        updatedAt: args.timestamp,
+        enabled: Boolean(d.enabled),
+        collectionUri: str(d.collectionUri),
+        lastSyncedSlot: e.slot,
+        updatedAt: now,
       })
-      return existing._id
+      return "applied"
     }
 
-    return await ctx.db.insert("protocolConfigs", {
-      adminAuthority: args.adminAuthority,
-      feeTreasury: args.feeTreasury,
-      requiredApprovals: args.requiredApprovals,
-      isPaused: false,
-      protocolFeeLamports: args.protocolFeeLamports,
-      lastSyncedSlot: args.slot,
-      updatedAt: args.timestamp,
-    })
-  },
-})
-
-export const syncProtocolPauseToggled = mutation({
-  args: {
-    adminAuthority: v.string(),
-    isPaused: v.boolean(),
-    slot: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
-    const config = await ctx.db
-      .query("protocolConfigs")
-      .withIndex("by_adminAuthority", (q) => q.eq("adminAuthority", args.adminAuthority))
-      .first()
-
-    if (config) {
-      await ctx.db.patch(config._id, {
-        isPaused: args.isPaused,
-        lastSyncedSlot: args.slot,
-        updatedAt: args.timestamp,
-      })
-    }
-  },
-})
-
-export const syncTreeCollectionInitialized = mutation({
-  args: {
-    collectionAddress: v.string(),
-    slot: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
-    const config = await ctx.db.query("protocolConfigs").first()
-    if (config) {
-      await ctx.db.patch(config._id, {
-        treeCollection: args.collectionAddress,
-        lastSyncedSlot: args.slot,
-        updatedAt: args.timestamp,
-      })
-      return config._id
-    }
-    return await ctx.db.insert("protocolConfigs", {
-      adminAuthority: "pending_init",
-      feeTreasury: "pending_init",
-      requiredApprovals: 2,
-      isPaused: false,
-      treeCollection: args.collectionAddress,
-      protocolFeeLamports: "0",
-      lastSyncedSlot: args.slot,
-      updatedAt: args.timestamp,
-    })
-  },
-})
-
-export const syncMilestoneCollectionInitialized = mutation({
-  args: {
-    collectionAddress: v.string(),
-    slot: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
-    const config = await ctx.db.query("protocolConfigs").first()
-    if (config) {
-      await ctx.db.patch(config._id, {
-        badgeCollection: args.collectionAddress,
-        lastSyncedSlot: args.slot,
-        updatedAt: args.timestamp,
-      })
-      return config._id
-    }
-    return await ctx.db.insert("protocolConfigs", {
-      adminAuthority: "pending_init",
-      feeTreasury: "pending_init",
-      requiredApprovals: 2,
-      isPaused: false,
-      badgeCollection: args.collectionAddress,
-      protocolFeeLamports: "0",
-      lastSyncedSlot: args.slot,
-      updatedAt: args.timestamp,
-    })
-  },
-})
-
-// ─── Validator / Nature Hero Sync ────────────────────────────────────────────
-
-export const syncValidatorApproved = mutation({
-  args: {
-    validatorWallet: v.string(),
-    badgeAsset: v.optional(v.string()),
-    slot: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_walletAddress", (q) => q.eq("walletAddress", args.validatorWallet))
-      .first()
-
-    if (user) {
-      await ctx.db.patch(user._id, {
-        role: "nature_hero",
-        isValidatorActive: true,
-        validatorApprovedAt: args.timestamp,
-        badgeAsset: args.badgeAsset,
-      })
-
-      // Resolve any pending Nature Hero applications for this user
-      const app = await ctx.db
-        .query("natureHeroApplications")
-        .withIndex("by_userId", (q) => q.eq("userId", user._id))
-        .filter((q) => q.eq(q.field("status"), "pending"))
+    case "MembershipRegistered": {
+      const membershipPda = str(d.membership)
+      const existing = await ctx.db
+        .query("clanMemberships")
+        .withIndex("by_membershipPda", (q) => q.eq("membershipPda", membershipPda))
         .first()
-
-      if (app) {
-        await ctx.db.patch(app._id, {
-          status: "approved",
-          reviewedBy: "on_chain_validator",
-        })
+      const user = await userByAccountHash(ctx, str(d.accountHash))
+      const base = {
+        accountHash: str(d.accountHash),
+        userId: user?._id,
+        categoryId: Number(d.categoryId),
+        serial: Number(d.serial),
+        wallet: str(d.wallet),
+        lastSyncedSlot: e.slot,
+        updatedAt: now,
       }
-      return user._id
+      if (existing) await ctx.db.patch(existing._id, base)
+      else
+        await ctx.db.insert("clanMemberships", {
+          membershipPda,
+          ...base,
+          mint: "",
+          metadataUri: "",
+          status: "active",
+          mintTx: e.signature,
+          mintSlot: e.slot,
+        })
+      return "applied"
     }
-
-    // Auto-create user record for on-chain approved validator
-    return await ctx.db.insert("users", {
-      walletAddress: args.validatorWallet,
-      name: `Nature Hero (${args.validatorWallet.slice(0, 4)}...${args.validatorWallet.slice(-4)})`,
-      role: "nature_hero",
-      isValidatorActive: true,
-      validatorApprovedAt: args.timestamp,
-      badgeAsset: args.badgeAsset,
-      joinedAt: args.timestamp,
-    })
-  },
-})
-
-export const syncValidatorRevoked = mutation({
-  args: {
-    validatorWallet: v.string(),
-    badgeBurned: v.boolean(),
-    slot: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_walletAddress", (q) => q.eq("walletAddress", args.validatorWallet))
-      .first()
-
-    if (user) {
-      await ctx.db.patch(user._id, {
-        role: "user",
-        isValidatorActive: false,
-        badgeAsset: undefined,
-      })
-      return user._id
-    }
-    return null
-  },
-})
-
-// ─── Tree Submission & Review Sync ───────────────────────────────────────────
-
-export const syncTreeSubmitted = mutation({
-  args: {
-    planterWallet: v.string(),
-    treePda: v.string(),
-    treeIdBytesHex: v.string(),
-    lat: v.number(),
-    lng: v.number(),
-    projectType: v.number(),
-    metadataCid: v.string(),
-    txSignature: v.string(),
-    slot: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
-    // 1. Check idempotency by onChainPda
-    let existing = await ctx.db
-      .query("trees")
-      .withIndex("by_onChainPda", (q) => q.eq("onChainPda", args.treePda))
-      .first()
-
-    // 2. Fallback check by treeIdBytesHex
-    if (!existing) {
-      existing = await ctx.db
-        .query("trees")
-        .withIndex("by_treeIdBytesHex", (q) => q.eq("treeIdBytesHex", args.treeIdBytesHex))
+    case "BadgeMinted": {
+      const membershipPda = str(d.membership)
+      const existing = await ctx.db
+        .query("clanMemberships")
+        .withIndex("by_membershipPda", (q) => q.eq("membershipPda", membershipPda))
         .first()
-    }
-
-    if (existing) {
-      // Out-of-order recovery / update existing stub or previous record
-      await ctx.db.patch(existing._id, {
-        walletAddress: args.planterWallet,
-        name: existing.name.startsWith("Tree (") ? `Tree #${args.treeIdBytesHex.slice(0, 8)}` : existing.name,
-        species: existing.species === "Pending Submission" ? "Verified Planting" : existing.species,
-        location: existing.location === "On-Chain Synchronized" ? `Coordinates: ${args.lat.toFixed(4)}, ${args.lng.toFixed(4)}` : existing.location,
-        lat: args.lat,
-        lng: args.lng,
-        onChainPda: args.treePda,
-        treeIdBytesHex: args.treeIdBytesHex,
-        submissionTx: args.txSignature,
-        submissionSlot: args.slot,
-        onChainStatus: existing.onChainStatus || "pending",
-        lastSyncedSlot: args.slot,
-        lastSyncedAt: args.timestamp,
-      })
-      return existing._id
-    }
-
-    // 3. Insert new tree record from on-chain event
-    const newId = await ctx.db.insert("trees", {
-      walletAddress: args.planterWallet,
-      name: `Tree #${args.treeIdBytesHex.slice(0, 8)}`,
-      species: "Verified Planting",
-      location: `Coordinates: ${args.lat.toFixed(4)}, ${args.lng.toFixed(4)}`,
-      lat: args.lat,
-      lng: args.lng,
-      status: "pending",
-      onChainStatus: "pending",
-      treeIdBytesHex: args.treeIdBytesHex,
-      onChainPda: args.treePda,
-      submissionTx: args.txSignature,
-      submissionSlot: args.slot,
-      lastSyncedSlot: args.slot,
-      lastSyncedAt: args.timestamp,
-      createdAt: args.timestamp,
-    })
-
-    // Update global planted stats
-    const plantedStat = await ctx.db
-      .query("stats")
-      .withIndex("by_key", (q) => q.eq("key", "trees_planted"))
-      .first()
-    if (plantedStat) {
-      await ctx.db.patch(plantedStat._id, {
-        value: plantedStat.value + 1,
-        updatedAt: args.timestamp,
-      })
-    } else {
-      await ctx.db.insert("stats", {
-        key: "trees_planted",
-        value: 1,
-        updatedAt: args.timestamp,
-      })
-    }
-
-    return newId
-  },
-})
-
-export const syncTreeReviewed = mutation({
-  args: {
-    treePda: v.string(),
-    validatorWallet: v.string(),
-    approved: v.boolean(),
-    approvalsCount: v.number(),
-    rejectionsCount: v.number(),
-    onChainStatus: v.string(), // "pending" | "verified" | "rejected"
-    txSignature: v.string(),
-    slot: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
-    let tree = await ctx.db
-      .query("trees")
-      .withIndex("by_onChainPda", (q) => q.eq("onChainPda", args.treePda))
-      .first()
-
-    // Resilient out-of-order handling: if review arrives before submission
-    let treeId = tree?._id
-    if (!tree) {
-      treeId = await ctx.db.insert("trees", {
-        walletAddress: "pending_submission",
-        name: `Tree (${args.treePda.slice(0, 8)}...)`,
-        species: "Pending Submission",
-        location: "On-Chain Synchronized",
-        lat: 0,
-        lng: 0,
-        status: args.onChainStatus === "verified" ? "verified" : "pending",
-        onChainStatus: args.onChainStatus,
-        onChainPda: args.treePda,
-        approvalsCount: args.approvalsCount,
-        rejectionsCount: args.rejectionsCount,
-        lastSyncedSlot: args.slot,
-        lastSyncedAt: args.timestamp,
-        createdAt: args.timestamp,
-      })
-      tree = await ctx.db.get(treeId)
-    } else {
-      // Determine application status: "minted" preserves itself, otherwise maps "verified" or "pending"
-      let newAppStatus: "pending" | "verified" | "minted" = tree.status
-      if (args.onChainStatus === "verified" && tree.status !== "minted") {
-        newAppStatus = "verified"
+      const patch = {
+        mint: str(d.mint),
+        tokenAccount: str(d.tokenAccount),
+        wallet: str(d.wallet),
+        categoryId: Number(d.categoryId),
+        serial: Number(d.serial),
+        metadataUri: str(d.metadataUri),
+        mintTx: e.signature,
+        mintSlot: e.slot,
+        lastSyncedSlot: e.slot,
+        updatedAt: now,
       }
-
-      const patchData: any = {
-        approvalsCount: args.approvalsCount,
-        rejectionsCount: args.rejectionsCount,
-        onChainStatus: args.onChainStatus,
-        status: newAppStatus,
-        lastSyncedSlot: args.slot,
-        lastSyncedAt: args.timestamp,
-      }
-
-      if (args.onChainStatus === "verified" && !tree.verifiedAt) {
-        patchData.verifiedAt = args.timestamp
-      }
-
-      await ctx.db.patch(tree._id, patchData)
-    }
-
-    // Idempotently record validation in validations table
-    const existingVal = await ctx.db
-      .query("validations")
-      .withIndex("by_txSignature", (q) => q.eq("txSignature", args.txSignature))
-      .first()
-
-    if (!existingVal && treeId) {
-      let validator = await ctx.db
-        .query("users")
-        .withIndex("by_walletAddress", (q) => q.eq("walletAddress", args.validatorWallet))
+      if (existing) await ctx.db.patch(existing._id, patch)
+      else
+        throw new ConvexError(`BadgeMinted before MembershipRegistered for ${membershipPda}`)
+      const category = await ctx.db
+        .query("clanCategories")
+        .withIndex("by_categoryId", (q) => q.eq("categoryId", Number(d.categoryId)))
         .first()
-
-      if (!validator) {
-        const valId = await ctx.db.insert("users", {
-          walletAddress: args.validatorWallet,
-          name: `Nature Hero (${args.validatorWallet.slice(0, 4)}...)`,
-          role: "nature_hero",
-          joinedAt: args.timestamp,
-        })
-        validator = await ctx.db.get(valId)
+      if (category && (category.lastSyncedSlot ?? 0) <= e.slot) {
+        await ctx.db.patch(category._id, { minted: Number(d.categoryMinted), lastSyncedSlot: e.slot, updatedAt: now })
       }
-
-      if (validator) {
-        await ctx.db.insert("validations", {
-          treeId,
-          validatorId: validator._id,
-          validatorWallet: args.validatorWallet,
-          approved: args.approved,
-          decision: args.approved ? "approved" : "rejected",
-          status: args.onChainStatus,
-          txSignature: args.txSignature,
-          slot: args.slot,
-          onChainPda: args.treePda,
-          createdAt: args.timestamp,
-        })
+      await mergeProgramConfig(ctx, e, { totalMinted: Number(d.totalMinted) })
+      await confirmMintRecord(ctx, membershipPda, e.signature, d.mint)
+      const jobs = await ctx.db
+        .query("generationJobs")
+        .withIndex("by_status", (q) => q.eq("status", "mint_pending"))
+        .collect()
+      for (const job of jobs) {
+        if (job.membershipPda === membershipPda) {
+          await ctx.db.patch(job._id, { status: "minted", mintTx: e.signature, mintAddress: d.mint, updatedAt: now })
+        }
       }
+      return "applied"
     }
-
-    // Update verified stats if transitioning to verified
-    if (args.onChainStatus === "verified" && tree && tree.status !== "verified" && tree.status !== "minted") {
-      const verifiedStat = await ctx.db
-        .query("stats")
-        .withIndex("by_key", (q) => q.eq("key", "trees_verified"))
+    case "FeeCharged": {
+      const existing = await ctx.db
+        .query("clanMemberships")
+        .withIndex("by_membershipPda", (q) => q.eq("membershipPda", str(d.membership)))
         .first()
-      if (verifiedStat) {
-        await ctx.db.patch(verifiedStat._id, {
-          value: verifiedStat.value + 1,
-          updatedAt: args.timestamp,
-        })
-      } else {
-        await ctx.db.insert("stats", {
-          key: "trees_verified",
-          value: 1,
-          updatedAt: args.timestamp,
-        })
+      if (existing) await ctx.db.patch(existing._id, { feePaidLamports: String(d.lamports), updatedAt: now })
+      return "applied"
+    }
+    case "MembershipStatusChanged": {
+      const membershipPda = str(d.membership)
+      const seq = Number(d.seq)
+      const dup = await ctx.db
+        .query("membershipStatusHistory")
+        .withIndex("by_membership_seq", (q) => q.eq("membershipPda", membershipPda).eq("seq", seq))
+        .first()
+      if (dup) return "ignored"
+      await ctx.db.insert("membershipStatusHistory", {
+        membershipPda,
+        seq,
+        from: String(d.from),
+        to: String(d.to),
+        reasonCode: Number(d.reasonCode),
+        actor: str(d.actor),
+        txSignature: e.signature,
+        slot: e.slot,
+        timestamp: at,
+      })
+      const existing = await ctx.db
+        .query("clanMemberships")
+        .withIndex("by_membershipPda", (q) => q.eq("membershipPda", membershipPda))
+        .first()
+      if (existing) {
+        await ctx.db.patch(existing._id, { status: String(d.to), lastStatusReason: Number(d.reasonCode), updatedAt: now })
       }
+      return "applied"
     }
+    default:
+      return "ignored"
+  }
+}
 
-    return treeId
-  },
-})
+// ─── Public (secret-guarded) API ────────────────────────
 
-export const syncTreeNftMinted = mutation({
+export const applyEvent = mutation({
   args: {
-    treePda: v.string(),
-    nftAssetAddress: v.string(),
-    planterWallet: v.string(),
-    txSignature: v.string(),
+    syncSecret: v.string(),
+    program: v.union(v.literal("naturre"), v.literal("naturre_clan")),
+    name: v.string(),
+    signature: v.string(),
+    eventIndex: v.number(),
     slot: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
+    blockTime: v.number(),
+    data: v.any(),
   },
   handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
-    const tree = await ctx.db
-      .query("trees")
-      .withIndex("by_onChainPda", (q) => q.eq("onChainPda", args.treePda))
+    assertIndexerSecret(args.syncSecret)
+    const key = `${args.signature}:${args.eventIndex}`
+    const seen = await ctx.db
+      .query("indexedEvents")
+      .withIndex("by_key", (q) => q.eq("key", key))
       .first()
-
-    if (!tree) {
-      // Resilient out-of-order handling: insert record if NFT mint event arrives before submission
-      return await ctx.db.insert("trees", {
-        walletAddress: args.planterWallet,
-        name: "Tree (Minted)",
-        species: "Verified Planting",
-        location: "On-Chain Synchronized",
-        lat: 0,
-        lng: 0,
-        status: "minted",
-        onChainStatus: "minted",
-        onChainPda: args.treePda,
-        nftAssetAddress: args.nftAssetAddress,
-        mintTx: args.txSignature,
-        mintSlot: args.slot,
-        lastSyncedSlot: args.slot,
-        lastSyncedAt: args.timestamp,
-        createdAt: args.timestamp,
-      })
-    }
-
-    await ctx.db.patch(tree._id, {
-      nftAssetAddress: args.nftAssetAddress,
-      mintTx: args.txSignature,
-      mintSlot: args.slot,
-      status: "minted",
-      onChainStatus: "minted",
-      lastSyncedSlot: args.slot,
-      lastSyncedAt: args.timestamp,
-    })
-
-    // Update NFT stats
-    const nftStat = await ctx.db
-      .query("stats")
-      .withIndex("by_key", (q) => q.eq("key", "nfts_minted"))
-      .first()
-    if (nftStat) {
-      await ctx.db.patch(nftStat._id, {
-        value: nftStat.value + 1,
-        updatedAt: args.timestamp,
-      })
-    } else {
-      await ctx.db.insert("stats", {
-        key: "nfts_minted",
-        value: 1,
-        updatedAt: args.timestamp,
-      })
-    }
-
-    return tree._id
-  },
-})
-
-// ─── Milestone Claim Sync ────────────────────────────────────────────────────
-
-export const syncMilestoneBadgeClaimed = mutation({
-  args: {
-    walletAddress: v.string(),
-    badgeAsset: v.string(),
-    tier: v.number(),
-    treesVerified: v.number(),
-    badgeName: v.string(),
-    txSignature: v.string(),
-    slot: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
-    // Idempotency: check if claim already recorded
-    const existing = await ctx.db
-      .query("milestoneClaims")
-      .withIndex("by_badgeAsset", (q) => q.eq("badgeAsset", args.badgeAsset))
-      .first()
-
-    if (existing) return existing._id
-
-    return await ctx.db.insert("milestoneClaims", {
-      walletAddress: args.walletAddress,
-      tier: args.tier,
-      badgeName: args.badgeName,
-      badgeAsset: args.badgeAsset,
-      treesVerified: args.treesVerified,
-      txSignature: args.txSignature,
+    if (seen) return { result: "duplicate" as const }
+    const e: EventCtx = {
+      program: args.program,
+      name: args.name,
+      signature: args.signature,
       slot: args.slot,
-      claimedAt: args.timestamp,
+      blockTime: args.blockTime,
+      data: (args.data ?? {}) as Data,
+    }
+    const result = args.program === "naturre" ? await applyNaturre(ctx, e) : await applyClan(ctx, e)
+    await ctx.db.insert("indexedEvents", {
+      key,
+      program: args.program,
+      name: args.name,
+      signature: args.signature,
+      slot: args.slot,
+      processedAt: new Date().toISOString(),
     })
+    return { result }
   },
 })
 
-// ─── Indexer State & Error Recording ─────────────────────────────────────────
-
-export const recordIndexerCheckpoint = mutation({
+/** Authoritative account snapshot from the reconciler (overrides event-derived cache). */
+export const applySnapshot = mutation({
   args: {
+    syncSecret: v.string(),
+    kind: v.union(v.literal("tree"), v.literal("certificate"), v.literal("membership"), v.literal("category")),
+    address: v.string(),
+    slot: v.number(),
+    data: v.any(),
+  },
+  handler: async (ctx, args) => {
+    assertIndexerSecret(args.syncSecret)
+    const d = (args.data ?? {}) as Data
+    const now = new Date().toISOString()
+    switch (args.kind) {
+      case "tree": {
+        const tree =
+          (await treeByPda(ctx, args.address)) ??
+          (await ctx.db
+            .query("trees")
+            .withIndex("by_treeIdBytesHex", (q) => q.eq("treeIdBytesHex", str(d.treeId)))
+            .first())
+        if (!tree) return { result: "missing_offchain" as const }
+        await ctx.db.patch(tree._id, {
+          onChainPda: args.address,
+          onChainStatus: String(d.status),
+          status: d.certificate ? "minted" : d.status === "verified" ? "verified" : "pending",
+          approvalsCount: Number(d.approvalsCount),
+          rejectionsCount: Number(d.rejectionsCount),
+          certificatePda: d.certificate ?? undefined,
+          replacedByTreePda: d.replacedBy ?? undefined,
+          registrationStatus: "registered",
+          lastSyncedSlot: args.slot,
+          lastSyncedAt: now,
+        })
+        return { result: "patched" as const }
+      }
+      case "certificate": {
+        const cert = await ctx.db
+          .query("certificates")
+          .withIndex("by_certificatePda", (q) => q.eq("certificatePda", args.address))
+          .first()
+        if (!cert) return { result: "missing_offchain" as const }
+        await ctx.db.patch(cert._id, { status: String(d.status), updatedAt: now })
+        return { result: "patched" as const }
+      }
+      case "membership": {
+        const m = await ctx.db
+          .query("clanMemberships")
+          .withIndex("by_membershipPda", (q) => q.eq("membershipPda", args.address))
+          .first()
+        if (!m) return { result: "missing_offchain" as const }
+        await ctx.db.patch(m._id, {
+          status: String(d.status),
+          mint: str(d.mint),
+          wallet: str(d.wallet),
+          lastSyncedSlot: args.slot,
+          updatedAt: now,
+        })
+        return { result: "patched" as const }
+      }
+      case "category": {
+        const c = await ctx.db
+          .query("clanCategories")
+          .withIndex("by_categoryId", (q) => q.eq("categoryId", Number(d.categoryId)))
+          .first()
+        if (!c) return { result: "missing_offchain" as const }
+        await ctx.db.patch(c._id, {
+          enabled: Boolean(d.enabled),
+          minted: Number(d.minted),
+          maxSupply: Number(d.maxSupply),
+          collectionUri: str(d.collectionUri),
+          pda: args.address,
+          lastSyncedSlot: args.slot,
+          updatedAt: now,
+        })
+        return { result: "patched" as const }
+      }
+    }
+  },
+})
+
+/** Current holder of a (transferable) certificate asset, read from chain. */
+export const recordOwnership = mutation({
+  args: { syncSecret: v.string(), asset: v.string(), owner: v.string(), slot: v.number() },
+  handler: async (ctx, args) => {
+    assertIndexerSecret(args.syncSecret)
+    const cert = await ctx.db
+      .query("certificates")
+      .withIndex("by_asset", (q) => q.eq("asset", args.asset))
+      .first()
+    if (!cert) return { changed: false }
+    if ((cert.holderCheckedSlot ?? 0) > args.slot) return { changed: false }
+    const changed = cert.currentHolder !== args.owner
+    await ctx.db.patch(cert._id, { currentHolder: args.owner, holderCheckedSlot: args.slot })
+    if (changed) {
+      await ctx.db.insert("ownershipSnapshots", {
+        asset: args.asset,
+        owner: args.owner,
+        slot: args.slot,
+        observedAt: new Date().toISOString(),
+      })
+    }
+    return { changed }
+  },
+})
+
+export const saveCheckpoint = mutation({
+  args: {
+    syncSecret: v.string(),
     key: v.string(),
     lastSlot: v.number(),
     lastSignature: v.optional(v.string()),
     processedEventsCount: v.number(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
+    assertIndexerSecret(args.syncSecret)
     const existing = await ctx.db
       .query("indexerState")
       .withIndex("by_key", (q) => q.eq("key", args.key))
       .first()
-
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        lastSlot: args.lastSlot,
-        lastSignature: args.lastSignature,
-        processedEventsCount: args.processedEventsCount,
-        updatedAt: args.timestamp,
-      })
-      return existing._id
-    }
-
-    return await ctx.db.insert("indexerState", {
+    const row = {
       key: args.key,
       lastSlot: args.lastSlot,
       lastSignature: args.lastSignature,
       processedEventsCount: args.processedEventsCount,
-      updatedAt: args.timestamp,
-    })
+      updatedAt: new Date().toISOString(),
+    }
+    if (existing) {
+      // Never move a checkpoint backwards.
+      if (existing.lastSlot > args.lastSlot) return existing._id
+      await ctx.db.patch(existing._id, row)
+      return existing._id
+    }
+    return ctx.db.insert("indexerState", row)
   },
 })
 
-export const recordIndexerError = mutation({
+export const recordError = mutation({
   args: {
+    syncSecret: v.string(),
     signature: v.string(),
     slot: v.optional(v.number()),
     eventName: v.string(),
     errorMessage: v.string(),
     rawEvent: v.string(),
-    timestamp: v.string(),
-    syncSecret: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    assertAuthorizedSync(args.syncSecret)
-
-    return await ctx.db.insert("indexerErrors", {
+    assertIndexerSecret(args.syncSecret)
+    return ctx.db.insert("indexerErrors", {
       signature: args.signature,
       slot: args.slot,
       eventName: args.eventName,
-      errorMessage: args.errorMessage,
-      rawEvent: args.rawEvent,
+      errorMessage: args.errorMessage.slice(0, 2000),
+      rawEvent: args.rawEvent.slice(0, 10_000),
       resolved: false,
-      timestamp: args.timestamp,
+      timestamp: new Date().toISOString(),
     })
   },
 })
 
-// ─── Queries for Verification & Reconciliation ───────────────────────────────
-
-export const getTreeByPda = query({
-  args: { onChainPda: v.string() },
+export const getCheckpoint = query({
+  args: { syncSecret: v.string(), key: v.string() },
   handler: async (ctx, args) => {
-    return await ctx.db
-      .query("trees")
-      .withIndex("by_onChainPda", (q) => q.eq("onChainPda", args.onChainPda))
-      .first()
-  },
-})
-
-export const getMilestoneClaimsByWallet = query({
-  args: { walletAddress: v.string() },
-  handler: async (ctx, args) => {
-    return await ctx.db
-      .query("milestoneClaims")
-      .withIndex("by_walletAddress", (q) => q.eq("walletAddress", args.walletAddress))
-      .collect()
-  },
-})
-
-export const getIndexerState = query({
-  args: { key: v.string() },
-  handler: async (ctx, args) => {
-    return await ctx.db
+    assertIndexerSecret(args.syncSecret)
+    return ctx.db
       .query("indexerState")
       .withIndex("by_key", (q) => q.eq("key", args.key))
       .first()
   },
 })
 
-export const getProtocolConfig = query({
-  handler: async (ctx) => {
-    return await ctx.db.query("protocolConfigs").first()
+export const listCertificateAssets = query({
+  args: { syncSecret: v.string() },
+  handler: async (ctx, args) => {
+    assertIndexerSecret(args.syncSecret)
+    const rows: Doc<"certificates">[] = await ctx.db.query("certificates").collect()
+    return rows.map((c) => ({ asset: c.asset, currentHolder: c.currentHolder ?? null, holderCheckedSlot: c.holderCheckedSlot ?? 0 }))
   },
 })
 
-export const getAllTreesForReconciliation = query({
+/** Public, non-sensitive indexer health (for the admin dashboard). */
+export const indexerHealth = query({
+  args: {},
   handler: async (ctx) => {
-    return await ctx.db.query("trees").collect()
+    const states = await ctx.db.query("indexerState").collect()
+    const unresolved = await ctx.db
+      .query("indexerErrors")
+      .withIndex("by_resolved", (q) => q.eq("resolved", false))
+      .take(101)
+    return {
+      checkpoints: states.map((s) => ({ key: s.key, lastSlot: s.lastSlot, processedEventsCount: s.processedEventsCount, updatedAt: s.updatedAt })),
+      unresolvedErrors: unresolved.length > 100 ? "100+" : unresolved.length,
+    }
   },
 })
 
-export const getAllValidatorsForReconciliation = query({
+/** Indexed on-chain programme configs (public on-chain data; cache only). */
+export const programConfigs = query({
+  args: {},
   handler: async (ctx) => {
-    return await ctx.db
-      .query("users")
-      .filter((q) => q.eq(q.field("role"), "nature_hero"))
-      .collect()
+    const rows = await ctx.db.query("programConfigs").collect()
+    return rows.map((r) => ({ program: r.program, isPaused: r.isPaused ?? false, data: JSON.parse(r.data), lastSyncedSlot: r.lastSyncedSlot, updatedAt: r.updatedAt }))
   },
 })

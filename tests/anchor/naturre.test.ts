@@ -1,1823 +1,787 @@
 // @vitest-environment node
-import { describe, it, expect, beforeAll } from "vitest";
-import * as anchor from "@coral-xyz/anchor";
-import { Program } from "@coral-xyz/anchor";
-import { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
-import { createUmi } from "@metaplex-foundation/umi-bundle-defaults";
-import { mplCore, fetchAsset, fetchCollection, transferV1 } from "@metaplex-foundation/mpl-core";
-import { createSignerFromKeypair, signerIdentity, publicKey as toUmiPublicKey } from "@metaplex-foundation/umi";
-import { fromWeb3JsKeypair } from "@metaplex-foundation/umi-web3js-adapters";
-import { Naturre } from "../../target/types/naturre";
-import idl from "../../target/idl/naturre.json";
+/**
+ * Localnet integration tests for naturre_clan (Clan Identity NFT) and naturre (Tree Certificate NFT).
+ * Runs against a real solana-test-validator started by `anchor test` (see Anchor.toml).
+ */
+import { describe, it, expect, beforeAll } from "vitest"
+import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js"
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  ExtensionType,
+  TOKEN_2022_PROGRAM_ID,
+  createApproveCheckedInstruction,
+  createAssociatedTokenAccountIdempotentInstruction,
+  createBurnCheckedInstruction,
+  createTransferCheckedInstruction,
+  getAccount,
+  getAssociatedTokenAddressSync,
+  getExtensionTypes,
+  getMint,
+  getTokenMetadata,
+} from "@solana/spl-token"
+import { createUmi } from "@metaplex-foundation/umi-bundle-defaults"
+import { mplCore, fetchAsset, transferV1 } from "@metaplex-foundation/mpl-core"
+import { createSignerFromKeypair, signerIdentity, publicKey as umiPk } from "@metaplex-foundation/umi"
+import { fromWeb3JsKeypair } from "@metaplex-foundation/umi-web3js-adapters"
+import manifest from "../fixtures/accounts/manifest.json"
+import { BN, P, MPL_CORE, badgeAccounts, cu, expectFail, fund, hashArr, mintBadge, randomHash, sendTx, setup } from "./helpers"
+import { Transaction } from "@solana/web3.js"
+import clanIdlJson from "../../lib/solana/idl/naturre_clan.json"
+import naturreIdlJson from "../../lib/solana/idl/naturre.json"
+import { buildClanMintTx, buildMintCertificateTx, buildSubmitTreeTx, certificatePreflight, programs as serverPrograms, verifyLandedTransaction } from "../../lib/server/solana"
+import { NaturreIndexer } from "../../server/indexer/indexer"
+import { NaturreLogParser } from "../../server/indexer/parser"
+import { MemorySink } from "../../server/indexer/sink"
+import { trackOwnership } from "../../server/indexer/reconciler"
 
-describe("Naturre Smart Contract Protocol Tests", () => {
-  const provider = anchor.AnchorProvider.env();
-  anchor.setProvider(provider);
+const { connection, clan, naturre, admin } = setup()
+const CLAN = clan.programId
+const NAT = naturre.programId
+const PYTH = manifest.accounts as Record<string, string>
+const FEED_ID = Array.from(Buffer.from(manifest.feedId, "hex"))
+const pk = (s: string) => new PublicKey(s)
 
-  const program = new Program<Naturre>(idl as unknown as Naturre, provider);
-  const MPL_CORE_PROGRAM_ID = new PublicKey("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d");
+// Actors
+const attestor = Keypair.generate()
+const cfgAuth = Keypair.generate()
+const feeAuth = Keypair.generate()
+const modAuth = Keypair.generate()
+const pauseAuth = Keypair.generate()
+const verifierMgr = Keypair.generate()
+const lifecycleAuth = Keypair.generate()
+const stranger = Keypair.generate()
+const wA1 = Keypair.generate() // user A, wallet 1
+const wA2 = Keypair.generate() // user A, wallet 2
+const wB = Keypair.generate() // user B (no clan membership)
+const wD = Keypair.generate() // user D (fee tests)
+const V1 = Keypair.generate()
+const V2 = Keypair.generate()
+const V3 = Keypair.generate()
+const VA = Keypair.generate() // Nature Hero whose Naturre identity == user A (conflict of interest)
+const VB = Keypair.generate() // hero with credential badge
+const hA = randomHash()
+const hB = randomHash()
+const hD = randomHash()
+const hV1 = randomHash()
+const hV2 = randomHash()
+const hV3 = randomHash()
+const hVB = randomHash()
+const TERRA = 1
+const SYLVA = 2
+const CAPTEST = 9
 
-  // Keypairs
-  const admin = (provider.wallet as anchor.Wallet).payer;
-  const unauthorizedUser = Keypair.generate();
-  const planter = Keypair.generate();
-  const validator1 = Keypair.generate();
-  const validator2 = Keypair.generate();
-  const validator3 = Keypair.generate();
-  const validatorWithBadge = Keypair.generate();
-  const recipient = Keypair.generate();
+const clanConfig = P.clanConfigPda(CLAN)
+const protocolConfig = P.protocolConfigPda(NAT)
 
-  // Shared state across suites
-  const treeCollectionKeypair = Keypair.generate();
-  const treeNftKeypair = Keypair.generate();
-  const milestoneCollectionKeypair = Keypair.generate();
-  const firstRootBadgeKeypair = Keypair.generate();
-  const groveBuilderBadgeKeypair = Keypair.generate();
-  const forestGuardianBadgeKeypair = Keypair.generate();
+beforeAll(async () => {
+  await fund(connection, [attestor, cfgAuth, feeAuth, modAuth, pauseAuth, verifierMgr, lifecycleAuth, stranger, wA1, wA2, wB, wD, V1, V2, V3, VA, VB])
+})
 
-  // PDA derivation helpers
-  const getConfigPda = () => {
-    const [pda] = PublicKey.findProgramAddressSync(
-      [Buffer.from("config")],
-      program.programId
-    );
-    return pda;
-  };
+// ───────────────────────────── Clan Identity NFT ─────────────────────────────
+describe("Clan Identity NFT (naturre_clan)", () => {
+  const initParams = {
+    configAuthority: cfgAuth.publicKey,
+    feeAuthority: feeAuth.publicKey,
+    moderationAuthority: modAuth.publicKey,
+    pauseAuthority: pauseAuth.publicKey,
+    attestor: attestor.publicKey,
+    maxTotalSupply: 4444,
+  }
 
-  const getValidatorPda = (validatorKey: PublicKey) => {
-    const [pda] = PublicKey.findProgramAddressSync(
-      [Buffer.from("validator"), validatorKey.toBuffer()],
-      program.programId
-    );
-    return pda;
-  };
+  it("rejects initialization by a signer that is not the upgrade authority", async () => {
+    await expectFail(
+      clan.methods.initializeClan(initParams)
+        .accountsPartial({ superAdmin: stranger.publicKey, config: clanConfig, programData: P.programDataPda(CLAN) })
+        .signers([stranger]).rpc(),
+      "NotUpgradeAuthority",
+    )
+  })
 
-  const getTreePda = (planterKey: PublicKey, treeIdBytes: number[]) => {
-    const [pda] = PublicKey.findProgramAddressSync(
-      [Buffer.from("tree"), planterKey.toBuffer(), Buffer.from(treeIdBytes)],
-      program.programId
-    );
-    return pda;
-  };
+  it("initializes with the upgrade authority as super admin", async () => {
+    await clan.methods.initializeClan(initParams)
+      .accountsPartial({ superAdmin: admin.publicKey, config: clanConfig, programData: P.programDataPda(CLAN) })
+      .rpc()
+    const c = await clan.account.clanConfig.fetch(clanConfig)
+    expect(c.superAdmin.toBase58()).toBe(admin.publicKey.toBase58())
+    expect(c.attestor.toBase58()).toBe(attestor.publicKey.toBase58())
+    expect(c.maxTotalSupply).toBe(4444)
+    expect(c.fee.mode).toEqual({ disabled: {} })
+  })
 
-  const getUserStatsPda = (userKey: PublicKey) => {
-    const [pda] = PublicKey.findProgramAddressSync(
-      [Buffer.from("user_stats"), userKey.toBuffer()],
-      program.programId
-    );
-    return pda;
-  };
+  it("prevents re-initialization", async () => {
+    await expectFail(
+      clan.methods.initializeClan(initParams)
+        .accountsPartial({ superAdmin: admin.publicKey, config: clanConfig, programData: P.programDataPda(CLAN) }).rpc(),
+      "already in use",
+    )
+  })
 
-  const getVotePda = (treePda: PublicKey, validatorKey: PublicKey) => {
-    const [pda] = PublicKey.findProgramAddressSync(
-      [Buffer.from("vote"), treePda.toBuffer(), validatorKey.toBuffer()],
-      program.programId
-    );
-    return pda;
-  };
+  const cat = (id: number, name: string, symbol: string, title: string, maxSupply: number) => ({
+    categoryId: id, name, symbol, guardianTitle: title, maxSupply, collectionUri: `ipfs://bafytestcollection${id}`, enabled: true,
+  })
+  const initCategory = (p: ReturnType<typeof cat>, signer = cfgAuth) =>
+    clan.methods.initCategory(p)
+      .accountsPartial({ configAuthority: signer.publicKey, config: clanConfig, category: P.clanCategoryPda(CLAN, p.categoryId) })
+      .signers([signer]).rpc()
 
-  const createTreeId = (tag: string): number[] => {
-    const bytes = new Array(32).fill(0);
-    const encoded = Buffer.from(tag);
-    for (let i = 0; i < Math.min(encoded.length, 32); i++) {
-      bytes[i] = encoded[i];
+  it("rejects category initialization by an unauthorized signer", async () => {
+    await expectFail(initCategory(cat(TERRA, "Terra", "NTRA", "Guardian of the Earth", 2222), stranger), "Unauthorized")
+  })
+
+  it("rejects non-ipfs collection URIs", async () => {
+    await expectFail(
+      initCategory({ ...cat(TERRA, "Terra", "NTRA", "Guardian of the Earth", 2222), collectionUri: "https://example.com/c.json" }),
+      "InvalidMetadataUri",
+    )
+  })
+
+  it("configures Terra and Sylva at 2,222 each (4,444 combined)", async () => {
+    await initCategory(cat(TERRA, "Terra", "NTRA", "Guardian of the Earth", 2222))
+    await initCategory(cat(SYLVA, "Sylva", "NSYL", "Guardian of the Forest", 2222))
+    const terra = await clan.account.clanCategory.fetch(P.clanCategoryPda(CLAN, TERRA))
+    const sylva = await clan.account.clanCategory.fetch(P.clanCategoryPda(CLAN, SYLVA))
+    expect([terra.name, terra.maxSupply, terra.minted]).toEqual(["Terra", 2222, 0])
+    expect([sylva.name, sylva.maxSupply, sylva.guardianTitle]).toEqual(["Sylva", 2222, "Guardian of the Forest"])
+    const c = await clan.account.clanConfig.fetch(clanConfig)
+    expect(c.allocatedSupply).toBe(4444)
+  })
+
+  it("rejects any additional category that would exceed the 4,444 combined cap", async () => {
+    await expectFail(initCategory(cat(3, "Extra", "NEXT", "Extra", 1)), "SupplyAllocationExceeded")
+  })
+
+  let terraA: Awaited<ReturnType<typeof mintBadge>>
+
+  it("mints a non-transferable Terra badge for an attested account", async () => {
+    terraA = await mintBadge(clan, { wallet: wA1, attestor, accountHash: hA, categoryId: TERRA })
+    const mint = await getMint(connection, terraA.badgeMint, "confirmed", TOKEN_2022_PROGRAM_ID)
+    expect(getExtensionTypes(mint.tlvData)).toContain(ExtensionType.NonTransferable)
+    expect(getExtensionTypes(mint.tlvData)).toContain(ExtensionType.MetadataPointer)
+    expect(mint.supply).toBe(BigInt(1))
+    expect(mint.decimals).toBe(0)
+    expect(mint.mintAuthority).toBeNull()
+    expect(mint.freezeAuthority).toBeNull()
+    const md = await getTokenMetadata(connection, terraA.badgeMint, "confirmed", TOKEN_2022_PROGRAM_ID)
+    expect(md?.name).toBe("Terra #0001")
+    expect(md?.symbol).toBe("NTRA")
+    expect(md?.uri.startsWith("ipfs://")).toBe(true)
+    expect(md?.updateAuthority?.toBase58()).toBe(clanConfig.toBase58())
+    expect(Object.fromEntries(md!.additionalMetadata)).toMatchObject({ badge_type: "Clan Identity", category_id: "1", character: "Terra", transferability: "Non-transferable" })
+    const ata = await getAccount(connection, terraA.badgeTokenAccount, "confirmed", TOKEN_2022_PROGRAM_ID)
+    expect(ata.amount).toBe(BigInt(1))
+    expect(ata.owner.toBase58()).toBe(wA1.publicKey.toBase58())
+    const m = await clan.account.membership.fetch(terraA.membership)
+    expect(m.serial).toBe(1)
+    expect(m.status).toEqual({ active: {} })
+    expect(m.mint.toBase58()).toBe(terraA.badgeMint.toBase58())
+    const terra = await clan.account.clanCategory.fetch(P.clanCategoryPda(CLAN, TERRA))
+    expect(terra.minted).toBe(1)
+  })
+
+  it("rejects a second Terra claim for the same account from a different wallet", async () => {
+    await expectFail(mintBadge(clan, { wallet: wA2, attestor, accountHash: hA, categoryId: TERRA }), "already in use")
+  })
+
+  it("allows the same account to claim a different category (Sylva)", async () => {
+    const r = await mintBadge(clan, { wallet: wA2, attestor, accountHash: hA, categoryId: SYLVA })
+    const md = await getTokenMetadata(connection, r.badgeMint, "confirmed", TOKEN_2022_PROGRAM_ID)
+    expect(md?.name).toBe("Sylva #0001")
+  })
+
+  it("rejects mints without the configured attestor signature", async () => {
+    await expectFail(mintBadge(clan, { wallet: wB, attestor: stranger, accountHash: hB, categoryId: TERRA }), "InvalidAttestor")
+  })
+
+  it("rejects zero identity hashes and non-ipfs metadata URIs", async () => {
+    await expectFail(mintBadge(clan, { wallet: wB, attestor, accountHash: new Uint8Array(32), categoryId: TERRA }), "InvalidAccountHash")
+    await expectFail(mintBadge(clan, { wallet: wB, attestor, accountHash: hB, categoryId: TERRA, uri: "https://evil.example/x.json" }), "InvalidMetadataUri")
+  })
+
+  it("blocks direct token transfers (Token-2022 NonTransferable)", async () => {
+    const dest = getAssociatedTokenAddressSync(terraA.badgeMint, wB.publicKey, false, TOKEN_2022_PROGRAM_ID)
+    await sendTx(connection, [createAssociatedTokenAccountIdempotentInstruction(wB.publicKey, dest, wB.publicKey, terraA.badgeMint, TOKEN_2022_PROGRAM_ID)], [wB])
+    await expectFail(
+      sendTx(connection, [createTransferCheckedInstruction(terraA.badgeTokenAccount, terraA.badgeMint, dest, wA1.publicKey, 1, 0, [], TOKEN_2022_PROGRAM_ID)], [wA1]),
+      "0x25", "Transfer is disabled",
+    )
+  })
+
+  it("blocks delegated transfers", async () => {
+    const dest = getAssociatedTokenAddressSync(terraA.badgeMint, wB.publicKey, false, TOKEN_2022_PROGRAM_ID)
+    // Approving may succeed, but the delegate still cannot move the token.
+    await sendTx(connection, [createApproveCheckedInstruction(terraA.badgeTokenAccount, terraA.badgeMint, wB.publicKey, wA1.publicKey, 1, 0, [], TOKEN_2022_PROGRAM_ID)], [wA1]).catch(() => undefined)
+    await expectFail(
+      sendTx(connection, [createTransferCheckedInstruction(terraA.badgeTokenAccount, terraA.badgeMint, dest, wB.publicKey, 1, 0, [], TOKEN_2022_PROGRAM_ID)], [wB]),
+      "0x25", "Transfer is disabled", "owner does not match", "0x4",
+    )
+    const ata = await getAccount(connection, terraA.badgeTokenAccount, "confirmed", TOKEN_2022_PROGRAM_ID)
+    expect(ata.amount).toBe(BigInt(1))
+  })
+
+  it("keeps membership and consumed entitlement after the holder burns the badge", async () => {
+    await sendTx(connection, [createBurnCheckedInstruction(terraA.badgeTokenAccount, terraA.badgeMint, wA1.publicKey, 1, 0, [], TOKEN_2022_PROGRAM_ID)], [wA1])
+    const ata = await getAccount(connection, terraA.badgeTokenAccount, "confirmed", TOKEN_2022_PROGRAM_ID)
+    expect(ata.amount).toBe(BigInt(0))
+    const m = await clan.account.membership.fetch(terraA.membership)
+    expect(m.status).toEqual({ active: {} })
+    await expectFail(mintBadge(clan, { wallet: wA1, attestor, accountHash: hA, categoryId: TERRA }), "already in use")
+    const terra = await clan.account.clanCategory.fetch(P.clanCategoryPda(CLAN, TERRA))
+    expect(terra.minted).toBe(1) // burning does not free supply
+  })
+
+  it("rejects mints into a disabled category and accepts them again once re-enabled", async () => {
+    const upd = (enabled: boolean) => clan.methods.updateCategory(enabled, null)
+      .accountsPartial({ configAuthority: cfgAuth.publicKey, config: clanConfig, category: P.clanCategoryPda(CLAN, SYLVA) })
+      .signers([cfgAuth]).rpc()
+    await upd(false)
+    await expectFail(mintBadge(clan, { wallet: wB, attestor, accountHash: randomHash(), categoryId: SYLVA }), "CategoryDisabled")
+    await upd(true)
+  })
+
+  it("enforces per-category supply caps on-chain", async () => {
+    await expectFail(
+      clan.methods.setMaxTotalSupply(4000).accountsPartial({ superAdmin: admin.publicKey, config: clanConfig }).rpc(),
+      "InvalidSupply",
+    )
+    await clan.methods.setMaxTotalSupply(4446).accountsPartial({ superAdmin: admin.publicKey, config: clanConfig }).rpc()
+    await initCategory(cat(CAPTEST, "CapTest", "NCAP", "Supply cap test", 2))
+    await mintBadge(clan, { wallet: wB, attestor, accountHash: randomHash(), categoryId: CAPTEST })
+    await mintBadge(clan, { wallet: wB, attestor, accountHash: randomHash(), categoryId: CAPTEST })
+    await expectFail(mintBadge(clan, { wallet: wB, attestor, accountHash: randomHash(), categoryId: CAPTEST }), "CategorySupplyExhausted")
+    const c = await clan.account.clanCategory.fetch(P.clanCategoryPda(CLAN, CAPTEST))
+    expect(c.minted).toBe(2)
+  })
+
+  const moderate = (kind: "revoke" | "restore", membership: PublicKey, signer = modAuth, seq?: number) => {
+    const m = kind === "revoke" ? clan.methods.revokeMembership : clan.methods.restoreMembership
+    return (async () => {
+      const cur = await clan.account.membership.fetch(membership)
+      const next = seq ?? cur.statusSeq + 1
+      return m(7, hashArr(randomHash()))
+        .accountsPartial({
+          moderationAuthority: signer.publicKey, config: clanConfig, membership,
+          statusRecord: P.membershipStatusPda(CLAN, membership, next),
+        })
+        .signers([signer]).rpc()
+    })()
+  }
+
+  it("pause: blocks minting, allows moderation; only pause authority may toggle", async () => {
+    await expectFail(clan.methods.setPause(true).accountsPartial({ authority: stranger.publicKey, config: clanConfig }).signers([stranger]).rpc(), "Unauthorized")
+    await clan.methods.setPause(true).accountsPartial({ authority: pauseAuth.publicKey, config: clanConfig }).signers([pauseAuth]).rpc()
+    await expectFail(mintBadge(clan, { wallet: wB, attestor, accountHash: randomHash(), categoryId: SYLVA }), "Paused")
+    await moderate("revoke", terraA.membership) // moderation still works while paused
+    await clan.methods.setPause(false).accountsPartial({ authority: pauseAuth.publicKey, config: clanConfig }).signers([pauseAuth]).rpc()
+  })
+
+  it("revocation is status-based, recorded, and does not reopen the entitlement", async () => {
+    const m = await clan.account.membership.fetch(terraA.membership)
+    expect(m.status).toEqual({ revoked: {} })
+    expect(m.revocationCount).toBe(1)
+    const rec = await clan.account.membershipStatusRecord.fetch(P.membershipStatusPda(CLAN, terraA.membership, 1))
+    expect([rec.from, rec.to, rec.reasonCode]).toEqual([{ active: {} }, { revoked: {} }, 7])
+    await expectFail(moderate("revoke", terraA.membership), "InvalidStatusTransition")
+    await expectFail(mintBadge(clan, { wallet: wA2, attestor, accountHash: hA, categoryId: TERRA }), "already in use")
+  })
+
+  it("only the moderation authority can revoke or restore", async () => {
+    await expectFail(moderate("restore", terraA.membership, stranger), "Unauthorized")
+  })
+
+  it("restores recognition without minting or changing mint history", async () => {
+    const before = await clan.account.membership.fetch(terraA.membership)
+    await moderate("restore", terraA.membership)
+    const after = await clan.account.membership.fetch(terraA.membership)
+    expect(after.status).toEqual({ restored: {} })
+    expect(after.restorationCount).toBe(1)
+    expect(after.mint.toBase58()).toBe(before.mint.toBase58())
+    expect(after.mintedAt.toString()).toBe(before.mintedAt.toString())
+    expect(after.serial).toBe(before.serial)
+    await expectFail(moderate("restore", terraA.membership), "InvalidStatusTransition")
+    const terra = await clan.account.clanCategory.fetch(P.clanCategoryPda(CLAN, TERRA))
+    expect(terra.minted).toBe(1)
+  })
+
+  describe("USD $1 SOL fee (Pyth PriceUpdateV2)", () => {
+    const treasury = Keypair.generate().publicKey
+    const fee = {
+      mode: { pythSolUsd: {} }, usdMicros: new BN(1_000_000), priceFeedId: FEED_ID, maxPriceAgeSecs: 3600,
+      maxConfBps: 200, minLamports: new BN(1), maxLamports: new BN(1_000_000_000), treasury,
     }
-    return bytes;
-  };
+    const setFee = (f: any, signer = feeAuth) =>
+      clan.methods.setFeeConfig(f).accountsPartial({ feeAuthority: signer.publicKey, config: clanConfig }).signers([signer]).rpc()
+
+    it("rejects fee changes from non-fee authorities and invalid policies", async () => {
+      await expectFail(setFee(fee, stranger), "Unauthorized")
+      await expectFail(setFee({ ...fee, maxPriceAgeSecs: 0 }), "InvalidFeeConfig")
+      await expectFail(setFee({ ...fee, maxConfBps: 5000 }), "InvalidFeeConfig")
+      await expectFail(setFee({ ...fee, treasury: PublicKey.default }), "InvalidFeeConfig")
+    })
+
+    it("enables the fee and rejects missing, stale, partial, wide or mismatched price data atomically", async () => {
+      await setFee(fee)
+      const before = await connection.getBalance(treasury)
+      await expectFail(mintBadge(clan, { wallet: wD, attestor, accountHash: hD, categoryId: SYLVA }), "PriceAccountRequired")
+      await expectFail(mintBadge(clan, { wallet: wD, attestor, accountHash: hD, categoryId: SYLVA, priceUpdate: pk(PYTH["pyth-fresh"]), treasury: stranger.publicKey }), "InvalidTreasury")
+      await expectFail(mintBadge(clan, { wallet: wD, attestor, accountHash: hD, categoryId: SYLVA, priceUpdate: pk(PYTH["pyth-stale"]), treasury }), "StalePrice")
+      await expectFail(mintBadge(clan, { wallet: wD, attestor, accountHash: hD, categoryId: SYLVA, priceUpdate: pk(PYTH["pyth-partial"]), treasury }), "PriceNotFullyVerified")
+      await expectFail(mintBadge(clan, { wallet: wD, attestor, accountHash: hD, categoryId: SYLVA, priceUpdate: pk(PYTH["pyth-wide-conf"]), treasury }), "PriceConfidenceTooWide")
+      await expectFail(mintBadge(clan, { wallet: wD, attestor, accountHash: hD, categoryId: SYLVA, priceUpdate: stranger.publicKey, treasury }), "InvalidPriceAccount")
+      expect(await connection.getBalance(treasury)).toBe(before)
+      const { membership } = badgeAccounts(CLAN, wD.publicKey, hD, SYLVA)
+      expect(await connection.getAccountInfo(membership)).toBeNull() // entitlement not consumed
+    })
+
+    it("rejects a payer who cannot cover the fee without consuming the entitlement", async () => {
+      const poor = Keypair.generate()
+      await fund(connection, [poor], 0.02) // covers rent, not rent + $1 fee at $150/SOL? -> fee ≈ 0.0067 SOL
+      const h = randomHash()
+      // drain to just above rent needs so the fee transfer fails
+      const bal = await connection.getBalance(poor.publicKey)
+      await sendTx(connection, [SystemProgram.transfer({ fromPubkey: poor.publicKey, toPubkey: stranger.publicKey, lamports: bal - 9_000_000 })], [poor])
+      await expectFail(mintBadge(clan, { wallet: poor, attestor, accountHash: h, categoryId: SYLVA, priceUpdate: pk(PYTH["pyth-fresh"]), treasury }), "insufficient", "0x1")
+      const { membership } = badgeAccounts(CLAN, poor.publicKey, h, SYLVA)
+      expect(await connection.getAccountInfo(membership)).toBeNull()
+    })
+
+    it("charges exactly the USD $1 equivalent to the treasury in the mint transaction", async () => {
+      const before = await connection.getBalance(treasury)
+      const r = await mintBadge(clan, { wallet: wD, attestor, accountHash: hD, categoryId: SYLVA, priceUpdate: pk(PYTH["pyth-fresh"]), treasury })
+      const after = await connection.getBalance(treasury)
+      expect(after - before).toBe(6_666_667) // $1 / $150 per SOL, rounded up
+      const m = await clan.account.membership.fetch(r.membership)
+      expect(m.feePaidLamports.toNumber()).toBe(6_666_667)
+    })
+
+    it("returns to disabled fee mode", async () => {
+      await setFee({ ...fee, mode: { disabled: {} } })
+      const c = await clan.account.clanConfig.fetch(clanConfig)
+      expect(c.fee.mode).toEqual({ disabled: {} })
+    })
+  })
+
+  it("authority rotation: only super admin sets roles; two-step super admin transfer", async () => {
+    await expectFail(
+      clan.methods.setAuthority({ moderation: {} }, stranger.publicKey).accountsPartial({ superAdmin: stranger.publicKey, config: clanConfig }).signers([stranger]).rpc(),
+      "Unauthorized",
+    )
+    const next = Keypair.generate()
+    await fund(connection, [next], 1)
+    await clan.methods.proposeSuperAdmin(next.publicKey).accountsPartial({ superAdmin: admin.publicKey, config: clanConfig }).rpc()
+    await expectFail(clan.methods.acceptSuperAdmin().accountsPartial({ newSuperAdmin: stranger.publicKey, config: clanConfig }).signers([stranger]).rpc(), "NoPendingSuperAdmin")
+    await clan.methods.acceptSuperAdmin().accountsPartial({ newSuperAdmin: next.publicKey, config: clanConfig }).signers([next]).rpc()
+    expect((await clan.account.clanConfig.fetch(clanConfig)).superAdmin.toBase58()).toBe(next.publicKey.toBase58())
+    await clan.methods.proposeSuperAdmin(admin.publicKey).accountsPartial({ superAdmin: next.publicKey, config: clanConfig }).signers([next]).rpc()
+    await clan.methods.acceptSuperAdmin().accountsPartial({ newSuperAdmin: admin.publicKey, config: clanConfig }).rpc()
+  })
+})
+
+// ───────────────────────────── Tree Certificate NFT ─────────────────────────────
+describe("Tree Certificate NFT (naturre)", () => {
+  const treeCollection = Keypair.generate()
+  const badgeCollection = Keypair.generate()
+  const initParams = {
+    verifierManager: verifierMgr.publicKey, lifecycleAuthority: lifecycleAuth.publicKey, pauseAuthority: pauseAuth.publicKey,
+    feeAuthority: feeAuth.publicKey, attestor: attestor.publicKey, requiredApprovals: 2, requireClanMembership: true,
+  }
+  const init = (signer: Keypair | null, params = initParams) => {
+    const b = naturre.methods.initializeProtocol(params)
+      .accountsPartial({ superAdmin: (signer ?? admin).publicKey, protocolConfig, programData: P.programDataPda(NAT) })
+    return signer ? b.signers([signer]).rpc() : b.rpc()
+  }
+
+  it("rejects initialization by a non upgrade authority and invalid approval thresholds", async () => {
+    await expectFail(init(stranger), "NotUpgradeAuthority")
+    await expectFail(init(null, { ...initParams, requiredApprovals: 1 }), "InvalidRequiredApprovals")
+  })
+
+  it("initializes with separated roles", async () => {
+    await init(null)
+    const c = await naturre.account.protocolConfig.fetch(protocolConfig)
+    expect(c.superAdmin.toBase58()).toBe(admin.publicKey.toBase58())
+    expect(c.verifierManager.toBase58()).toBe(verifierMgr.publicKey.toBase58())
+    expect(c.requiredApprovals).toBe(2)
+    expect(c.requireClanMembership).toBe(true)
+  })
+
+  const initColl = (kind: "tree" | "milestone", coll: Keypair, signer: Keypair | null, uri = "ipfs://bafytestcertcollection") => {
+    const m = kind === "tree" ? naturre.methods.initializeTreeCollection : naturre.methods.initializeMilestoneCollection
+    const b = m(kind === "tree" ? "Naturre Tree Certificates" : "Naturre Milestones", uri)
+      .accountsPartial({ superAdmin: (signer ?? admin).publicKey, protocolConfig, collection: coll.publicKey, mplCoreProgram: MPL_CORE })
+    return b.signers(signer ? [signer, coll] : [coll]).rpc()
+  }
+
+  it("creates collections only by super admin with ipfs metadata", async () => {
+    await expectFail(initColl("tree", treeCollection, stranger), "Unauthorized")
+    await expectFail(initColl("tree", treeCollection, null, "https://x.example/c.json"), "InvalidMetadataUri")
+    await initColl("tree", treeCollection, null)
+    await initColl("milestone", badgeCollection, null)
+  })
+
+  const approve = (v: Keypair, h: Uint8Array, signer = verifierMgr, badge?: Keypair) =>
+    naturre.methods.approveValidator(hashArr(h), badge ? "Nature Hero Credential" : null, badge ? "ipfs://bafytestherobadge" : null)
+      .accountsPartial({
+        admin: signer.publicKey, protocolConfig, validator: v.publicKey, validatorProfile: P.validatorPda(NAT, v.publicKey),
+        badgeAsset: badge?.publicKey ?? null, mplCoreProgram: badge ? MPL_CORE : null,
+      })
+      .signers(badge ? [signer, badge] : [signer]).rpc()
+  const revoke = (v: Keypair, badge: PublicKey | null = null, signer = verifierMgr) =>
+    naturre.methods.revokeValidator()
+      .accountsPartial({
+        admin: signer.publicKey, protocolConfig, validator: v.publicKey, validatorProfile: P.validatorPda(NAT, v.publicKey),
+        badgeAsset: badge, mplCoreProgram: badge ? MPL_CORE : null,
+      })
+      .signers([signer]).rpc()
+
+  it("approves Nature Heroes only via the verifier manager", async () => {
+    await expectFail(approve(V1, hV1, stranger), "Unauthorized")
+    await approve(V1, hV1)
+    await approve(V2, hV2)
+    await approve(V3, hV3)
+    await approve(VA, hA) // a hero who is also user A
+    await expectFail(approve(V1, hV1), "ValidatorAlreadyActive")
+  })
+
+  it("issues a soulbound hero badge that cannot be transferred and is burned on revocation", async () => {
+    const badge = Keypair.generate()
+    await approve(VB, hVB, verifierMgr, badge)
+    const umi = createUmi(connection.rpcEndpoint, "confirmed").use(mplCore())
+    umi.use(signerIdentity(createSignerFromKeypair(umi, fromWeb3JsKeypair(VB))))
+    const before = await fetchAsset(umi, umiPk(badge.publicKey.toBase58()))
+    expect(before.permanentFreezeDelegate?.frozen).toBe(true)
+    expect(before.owner).toBe(VB.publicKey.toBase58())
+    // The owner's own transfer is rejected by Core's permanent freeze (Core reports InvalidAuthority 0x9 / AssetIsFrozen).
+    await expectFail(transferV1(umi, { asset: umiPk(badge.publicKey.toBase58()), newOwner: umiPk(wB.publicKey.toBase58()) }).sendAndConfirm(umi), "0x9", "Invalid Authority", "frozen")
+    expect((await fetchAsset(umi, umiPk(badge.publicKey.toBase58()))).owner).toBe(VB.publicKey.toBase58())
+    await expectFail(revoke(VB, null), "BadgeAccountRequired")
+    await revoke(VB, badge.publicKey)
+    expect(await connection.getAccountInfo(badge.publicKey).then((a) => a === null || a.data[0] === 0)).toBe(true)
+    const prof = await naturre.account.validatorProfile.fetch(P.validatorPda(NAT, VB.publicKey))
+    expect(prof.isActive).toBe(false)
+    expect(prof.badgeAsset).toBeNull()
+  })
+
+  const submit = (o: { wallet: Keypair; hash: Uint8Array; treeId?: Uint8Array; evidence?: Uint8Array; attestorKp?: Keypair; replaces?: PublicKey | null }) => {
+    const treeId = o.treeId ?? randomHash()
+    const evidence = o.evidence ?? randomHash()
+    const tree = P.treePda(NAT, treeId)
+    return {
+      tree, treeId, evidence,
+      send: () => naturre.methods.submitTree({
+        treeId: hashArr(treeId), planterAccountHash: hashArr(o.hash), evidenceHash: hashArr(evidence),
+        locationCommitment: hashArr(randomHash()), projectType: 1, metadataCid: "bafytesttreepublicmetadata", replaces: o.replaces ?? null,
+      }).accountsPartial({
+        planter: o.wallet.publicKey, attestor: (o.attestorKp ?? attestor).publicKey, protocolConfig, treeRecord: tree,
+        evidenceRecord: P.evidencePda(NAT, evidence), userStats: P.userStatsPda(NAT, o.wallet.publicKey), originalTree: o.replaces ?? null,
+      }).signers([o.wallet, o.attestorKp ?? attestor]).rpc(),
+    }
+  }
+  const review = (v: Keypair, tree: PublicKey, planter: PublicKey, approveVote = true) =>
+    naturre.methods.reviewTree(approveVote, hashArr(randomHash()))
+      .accountsPartial({
+        validator: v.publicKey, protocolConfig, validatorProfile: P.validatorPda(NAT, v.publicKey), treeRecord: tree,
+        voteRecord: P.votePda(NAT, tree, v.publicKey), userStats: P.userStatsPda(NAT, planter),
+      }).signers([v]).rpc()
+
+  let T1: ReturnType<typeof submit>
+  let T2: ReturnType<typeof submit>
+  let T3: ReturnType<typeof submit>
+
+  it("registers trees only with the Naturre attestor co-signature", async () => {
+    await expectFail(submit({ wallet: wA1, hash: hA, attestorKp: stranger }).send(), "InvalidAttestor")
+    T1 = submit({ wallet: wA1, hash: hA })
+    await T1.send()
+    const t = await naturre.account.treeRecord.fetch(T1.tree)
+    expect(t.status).toEqual({ pending: {} })
+    expect(Buffer.from(t.treeId).equals(Buffer.from(T1.treeId))).toBe(true)
+  })
+
+  it("enforces global Tree ID uniqueness across wallets and evidence reuse", async () => {
+    await expectFail(submit({ wallet: wB, hash: hB, treeId: T1.treeId }).send(), "already in use")
+    await expectFail(submit({ wallet: wB, hash: hB, evidence: T1.evidence }).send(), "already in use")
+  })
+
+  it("blocks self-validation by Naturre identity (not just wallet) and unapproved verifiers", async () => {
+    await expectFail(review(VA, T1.tree, wA1.publicKey), "SelfValidationNotAllowed")
+    await expectFail(review(wA1, T1.tree, wA1.publicKey), "SelfValidationNotAllowed", "AccountNotInitialized", "3012")
+    await expectFail(review(stranger, T1.tree, wA1.publicKey), "AccountNotInitialized", "3012")
+  })
+
+  it("requires two distinct Nature Hero approvals; duplicate and revoked votes fail", async () => {
+    await review(V1, T1.tree, wA1.publicKey)
+    await expectFail(review(V1, T1.tree, wA1.publicKey), "already in use")
+    let t = await naturre.account.treeRecord.fetch(T1.tree)
+    expect(t.status).toEqual({ pending: {} })
+    await review(V2, T1.tree, wA1.publicKey)
+    t = await naturre.account.treeRecord.fetch(T1.tree)
+    expect(t.status).toEqual({ verified: {} })
+    await expectFail(review(V3, T1.tree, wA1.publicKey), "TreeNotPending")
+    await expectFail(review(VB, T1.tree, wA1.publicKey), "ValidatorNotActive")
+  })
+
+  it("records rejections", async () => {
+    const tr = submit({ wallet: wB, hash: hB })
+    await tr.send()
+    await review(V1, tr.tree, wB.publicKey, false)
+    await review(V2, tr.tree, wB.publicKey, false)
+    expect((await naturre.account.treeRecord.fetch(tr.tree)).status).toEqual({ rejected: {} })
+  })
+
+  const mintCert = (o: { tree: PublicKey; holder: Keypair; hash: Uint8Array; membership: PublicKey | null; va: Keypair; vb: Keypair; attestorKp?: Keypair; asset?: Keypair; planter?: PublicKey }) => {
+    const asset = o.asset ?? Keypair.generate()
+    return naturre.methods.mintCertificate({ accountHash: hashArr(o.hash), metadataUri: "ipfs://bafytestcertificatemetadata" })
+      .accountsPartial({
+        holder: o.holder.publicKey, attestor: (o.attestorKp ?? attestor).publicKey, protocolConfig, treeRecord: o.tree,
+        certificate: P.certificatePda(NAT, o.tree), clanMembership: o.membership,
+        voteA: P.votePda(NAT, o.tree, o.va.publicKey), voteB: P.votePda(NAT, o.tree, o.vb.publicKey),
+        validatorA: P.validatorPda(NAT, o.va.publicKey), validatorB: P.validatorPda(NAT, o.vb.publicKey),
+        userStats: P.userStatsPda(NAT, o.planter ?? o.holder.publicKey), collection: treeCollection.publicKey,
+        nftAsset: asset.publicKey, mplCoreProgram: MPL_CORE,
+      })
+      .preInstructions([cu()])
+      .signers([o.holder, o.attestorKp ?? attestor, asset]).rpc()
+  }
+
+  it("requires an active Clan Identity membership of the registering account", async () => {
+    T2 = submit({ wallet: wB, hash: hB })
+    await T2.send()
+    await review(V1, T2.tree, wB.publicKey)
+    await review(V2, T2.tree, wB.publicKey)
+    await expectFail(mintCert({ tree: T2.tree, holder: wB, hash: hB, membership: null, va: V1, vb: V2 }), "ClanMembershipRequired")
+    await expectFail(mintCert({ tree: T2.tree, holder: wB, hash: hB, membership: terraMembership(), va: V1, vb: V2 }), "ClanMembershipRequired")
+  })
+
+  const terraMembership = () => P.membershipPda(CLAN, hA, TERRA)
+  const sylvaMembership = () => P.membershipPda(CLAN, hA, SYLVA)
+
+  it("rejects certificates whose approver has since been revoked", async () => {
+    T3 = submit({ wallet: wA1, hash: hA })
+    await T3.send()
+    await review(V1, T3.tree, wA1.publicKey)
+    await review(V3, T3.tree, wA1.publicKey)
+    await revoke(V3)
+    await expectFail(mintCert({ tree: T3.tree, holder: wA1, hash: hA, membership: terraMembership(), va: V1, vb: V3 }), "ApproverRevoked")
+  })
+
+  it("rejects duplicated approvals, wrong identity, missing attestor and revoked clan recognition", async () => {
+    await expectFail(mintCert({ tree: T1.tree, holder: wA1, hash: hA, membership: terraMembership(), va: V1, vb: V1 }), "InvalidApprovals")
+    await expectFail(mintCert({ tree: T1.tree, holder: wB, hash: hB, membership: terraMembership(), va: V1, vb: V2, planter: wA1.publicKey }), "AccountMismatch")
+    await expectFail(mintCert({ tree: T1.tree, holder: wA1, hash: hA, membership: terraMembership(), va: V1, vb: V2, attestorKp: stranger }), "InvalidAttestor")
+    // revoke A's Sylva membership and try to use it
+    await clan.methods.revokeMembership(1, hashArr(randomHash()))
+      .accountsPartial({ moderationAuthority: modAuth.publicKey, config: clanConfig, membership: sylvaMembership(), statusRecord: P.membershipStatusPda(CLAN, sylvaMembership(), 1) })
+      .signers([modAuth]).rpc()
+    await expectFail(mintCert({ tree: T1.tree, holder: wA1, hash: hA, membership: sylvaMembership(), va: V1, vb: V2 }), "ClanMembershipRevoked")
+  })
+
+  const certAsset = Keypair.generate()
+
+  it("mints exactly one transferable certificate with program-derived metadata", async () => {
+    await mintCert({ tree: T1.tree, holder: wA1, hash: hA, membership: terraMembership(), va: V1, vb: V2, asset: certAsset })
+    const cert = await naturre.account.certificateRecord.fetch(P.certificatePda(NAT, T1.tree))
+    expect(cert.certificateNumber.toNumber()).toBe(1)
+    expect(cert.status).toEqual({ active: {} })
+    expect(cert.asset.toBase58()).toBe(certAsset.publicKey.toBase58())
+    expect(cert.approvers.map((a) => a.toBase58()).sort()).toEqual([V1.publicKey.toBase58(), V2.publicKey.toBase58()].sort())
+    const t = await naturre.account.treeRecord.fetch(T1.tree)
+    expect(t.certificate?.toBase58()).toBe(P.certificatePda(NAT, T1.tree).toBase58())
+    const umi = createUmi(connection.rpcEndpoint, "confirmed").use(mplCore())
+    const asset = await fetchAsset(umi, umiPk(certAsset.publicKey.toBase58()))
+    expect(asset.name).toBe("Naturre Tree Certificate #000001")
+    expect(asset.owner).toBe(wA1.publicKey.toBase58())
+    const attrs = Object.fromEntries((asset.attributes?.attributeList ?? []).map((a) => [a.key, a.value]))
+    expect(attrs.certificate_id).toBe("NTR-CERT-000001")
+    expect(attrs.tree_id).toBe(Buffer.from(T1.treeId).toString("hex"))
+    await expectFail(mintCert({ tree: T1.tree, holder: wA1, hash: hA, membership: terraMembership(), va: V1, vb: V2 }), "already in use")
+  })
+
+  it("certificates transfer freely; the holder follows the asset while issuance facts persist", async () => {
+    const umi = createUmi(connection.rpcEndpoint, "confirmed").use(mplCore())
+    umi.use(signerIdentity(createSignerFromKeypair(umi, fromWeb3JsKeypair(wA1))))
+    await transferV1(umi, { asset: umiPk(certAsset.publicKey.toBase58()), newOwner: umiPk(wB.publicKey.toBase58()), collection: umiPk(treeCollection.publicKey.toBase58()) }).sendAndConfirm(umi)
+    const asset = await fetchAsset(umi, umiPk(certAsset.publicKey.toBase58()))
+    expect(asset.owner).toBe(wB.publicKey.toBase58())
+    const cert = await naturre.account.certificateRecord.fetch(P.certificatePda(NAT, T1.tree))
+    expect(cert.initialHolder.toBase58()).toBe(wA1.publicKey.toBase58())
+  })
+
+  const setStatus = async (tree: PublicKey, to: any, signer = lifecycleAuth, replacement: PublicKey | null = null, kind: "update" | "revoke" | "restore" = "update") => {
+    const certificate = P.certificatePda(NAT, tree)
+    const cert = await naturre.account.certificateRecord.fetch(certificate)
+    const accts = {
+      lifecycleAuthority: signer.publicKey, protocolConfig, certificate, treeRecord: tree,
+      statusRecord: P.certStatusPda(NAT, certificate, cert.statusSeq + 1), replacementTree: replacement,
+    }
+    const reason = 3
+    const ref = hashArr(randomHash())
+    const b = kind === "update" ? naturre.methods.updateCertificateStatus(to, reason, ref)
+      : kind === "revoke" ? naturre.methods.revokeCertificate(reason, ref) : naturre.methods.restoreCertificate(reason, ref)
+    return b.accountsPartial(accts).signers([signer]).rpc()
+  }
+  const statusOf = async (tree: PublicKey) => (await naturre.account.certificateRecord.fetch(P.certificatePda(NAT, tree))).status
+
+  it("lifecycle: authorized transitions only, with history", async () => {
+    await expectFail(setStatus(T1.tree, { atRisk: {} }, stranger), "Unauthorized")
+    await setStatus(T1.tree, { atRisk: {} })
+    await setStatus(T1.tree, { active: {} })
+    await setStatus(T1.tree, { deceased: {} })
+    await expectFail(setStatus(T1.tree, { active: {} }), "InvalidStatusTransition")
+    await expectFail(setStatus(T1.tree, { revoked: {} }), "InvalidStatusTransition")
+    await expectFail(setStatus(T1.tree, { replaced: {} }), "InvalidReplacement")
+    expect(await statusOf(T1.tree)).toEqual({ deceased: {} })
+    const r1 = await naturre.account.certificateStatusRecord.fetch(P.certStatusPda(NAT, P.certificatePda(NAT, T1.tree), 1))
+    expect([r1.from, r1.to]).toEqual([{ active: {} }, { atRisk: {} }])
+  })
+
+  it("links a replacement tree without rewriting the original record", async () => {
+    const T4 = submit({ wallet: wA1, hash: hA, replaces: T1.tree })
+    await T4.send()
+    await setStatus(T1.tree, { replaced: {} }, lifecycleAuth, T4.tree)
+    const orig = await naturre.account.treeRecord.fetch(T1.tree)
+    expect(orig.replacedBy?.toBase58()).toBe(T4.tree.toBase58())
+    expect(Buffer.from(orig.treeId).equals(Buffer.from(T1.treeId))).toBe(true)
+    expect((await naturre.account.treeRecord.fetch(T4.tree)).replaces?.toBase58()).toBe(T1.tree.toBase58())
+    expect(await statusOf(T1.tree)).toEqual({ replaced: {} })
+    await expectFail(submit({ wallet: wA1, hash: hA, replaces: T1.tree }).send(), "AlreadyReplaced")
+  })
+
+  it("pause blocks registration but not revocation/restoration or verifier removal", async () => {
+    await naturre.methods.updatePause(true).accountsPartial({ admin: pauseAuth.publicKey, protocolConfig }).signers([pauseAuth]).rpc()
+    await expectFail(submit({ wallet: wB, hash: hB }).send(), "ProtocolPaused")
+    await setStatus(T1.tree, null, lifecycleAuth, null, "revoke")
+    const cert = await naturre.account.certificateRecord.fetch(P.certificatePda(NAT, T1.tree))
+    expect(cert.status).toEqual({ revoked: {} })
+    expect(cert.statusBeforeRevocation).toEqual({ replaced: {} })
+    await setStatus(T1.tree, null, lifecycleAuth, null, "restore")
+    expect(await statusOf(T1.tree)).toEqual({ replaced: {} })
+    await revoke(V2)
+    await naturre.methods.updatePause(false).accountsPartial({ admin: pauseAuth.publicKey, protocolConfig }).signers([pauseAuth]).rpc()
+  })
+
+  it("keeps the certificate fee disabled until a policy is approved", async () => {
+    await expectFail(
+      naturre.methods.setCertificateFeeMode(1).accountsPartial({ feeAuthority: feeAuth.publicKey, protocolConfig }).signers([feeAuth]).rpc(),
+      "FeePolicyNotApproved",
+    )
+  })
+
+  it("role updates require the super admin", async () => {
+    await expectFail(
+      naturre.methods.setRole({ lifecycle: {} }, stranger.publicKey).accountsPartial({ superAdmin: stranger.publicKey, protocolConfig }).signers([stranger]).rpc(),
+      "Unauthorized",
+    )
+    await naturre.methods.setRole({ lifecycle: {} }, lifecycleAuth.publicKey).accountsPartial({ superAdmin: admin.publicKey, protocolConfig }).rpc()
+  })
+
+  it("milestone badges use program-fixed metadata and cannot be double-claimed", async () => {
+    const claim = (badge: Keypair) => naturre.methods.claimMilestoneBadge(0)
+      .accountsPartial({ user: wA1.publicKey, protocolConfig, userStats: P.userStatsPda(NAT, wA1.publicKey), badgeAsset: badge.publicKey, milestoneCollection: badgeCollection.publicKey, mplCoreProgram: MPL_CORE })
+      .signers([wA1, badge]).rpc()
+    await claim(Keypair.generate())
+    await expectFail(claim(Keypair.generate()), "MilestoneAlreadyClaimed")
+  })
+})
+
+// ─────────────── Server transaction builders + indexer, end to end ───────────────
+describe("Server builders and indexer against localnet", () => {
+  const wE = Keypair.generate()
+  const hE = randomHash()
+  const V4 = Keypair.generate()
+  const V5 = Keypair.generate()
+  const sp = () => serverPrograms(connection.rpcEndpoint)
+  const userSend = async (base64: string, signer: Keypair) => {
+    const tx = Transaction.from(Buffer.from(base64, "base64"))
+    expect(tx.feePayer!.equals(signer.publicKey)).toBe(true) // user pays, never the attestor
+    tx.partialSign(signer)
+    const sig = await connection.sendRawTransaction(tx.serialize())
+    await connection.confirmTransaction(sig, "confirmed")
+    return sig
+  }
+  let treePda: PublicKey
+  let certificatePda: string
+  let assetAddress: string
+  const sigs: string[] = []
 
   beforeAll(async () => {
-    // Airdrop SOL to test actors
-    const airdropSigners = [
-      unauthorizedUser,
-      planter,
-      validator1,
-      validator2,
-      validator3,
-      validatorWithBadge,
-      recipient,
-    ];
-    for (const signer of airdropSigners) {
-      const tx = await provider.connection.requestAirdrop(
-        signer.publicKey,
-        signer === planter ? 10 * LAMPORTS_PER_SOL : 5 * LAMPORTS_PER_SOL
-      );
-      const latestBlockhash = await provider.connection.getLatestBlockhash();
-      await provider.connection.confirmTransaction({
-        signature: tx,
-        ...latestBlockhash,
-      });
+    await fund(connection, [wE, V4, V5])
+    for (const [v, h] of [[V4, randomHash()], [V5, randomHash()]] as const) {
+      await naturre.methods.approveValidator(hashArr(h), null, null)
+        .accountsPartial({ admin: verifierMgr.publicKey, protocolConfig, validator: v.publicKey, validatorProfile: P.validatorPda(NAT, v.publicKey), badgeAsset: null, mplCoreProgram: null })
+        .signers([verifierMgr]).rpc()
     }
-  });
-
-  describe("1. Protocol Initialization & Administration", () => {
-    it("initializes the protocol successfully", async () => {
-      const configPda = getConfigPda();
-      const requiredApprovals = 2;
-      const feeLamports = new anchor.BN(1000);
-
-      await program.methods
-        .initializeProtocol(requiredApprovals, feeLamports, admin.publicKey)
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([admin])
-        .rpc();
-
-      const config = await program.account.protocolConfig.fetch(configPda);
-      expect(config.adminAuthority.toBase58()).toBe(admin.publicKey.toBase58());
-      expect(config.requiredApprovals).toBe(2);
-      expect(config.isPaused).toBe(false);
-      expect(config.protocolFeeLamports.toNumber()).toBe(1000);
-    });
-
-    it("prevents reinitialization of the protocol config", async () => {
-      const configPda = getConfigPda();
-      try {
-        await program.methods
-          .initializeProtocol(2, new anchor.BN(1000), admin.publicKey)
-          .accountsPartial({
-            admin: admin.publicKey,
-            protocolConfig: configPda,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([admin])
-          .rpc();
-        expect.unreachable("Should have failed to reinitialize protocol config");
-      } catch (err: any) {
-        expect(err.message).toBeDefined();
-      }
-    });
-
-    it("prevents unauthorized users from toggling emergency pause", async () => {
-      const configPda = getConfigPda();
-      try {
-        await program.methods
-          .updatePause(true)
-          .accountsPartial({
-            admin: unauthorizedUser.publicKey,
-            protocolConfig: configPda,
-          })
-          .signers([unauthorizedUser])
-          .rpc();
-        expect.unreachable("Should have failed for unauthorized user");
-      } catch (err: any) {
-        expect(err.message).toContain("Unauthorized");
-      }
-    });
-
-    it("allows admin to pause and unpause the protocol", async () => {
-      const configPda = getConfigPda();
-
-      // Pause protocol
-      await program.methods
-        .updatePause(true)
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-        })
-        .signers([admin])
-        .rpc();
-
-      let config = await program.account.protocolConfig.fetch(configPda);
-      expect(config.isPaused).toBe(true);
-
-      // Unpause protocol
-      await program.methods
-        .updatePause(false)
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-        })
-        .signers([admin])
-        .rpc();
-
-      config = await program.account.protocolConfig.fetch(configPda);
-      expect(config.isPaused).toBe(false);
-    });
-  });
-
-  describe("2. Validator Accreditation & Revocation", () => {
-    it("rejects unauthorized attempts to approve a validator", async () => {
-      const configPda = getConfigPda();
-      const valPda = getValidatorPda(validator1.publicKey);
-
-      try {
-        await program.methods
-          .approveValidator(null, null)
-          .accountsPartial({
-            admin: unauthorizedUser.publicKey,
-            protocolConfig: configPda,
-            validator: validator1.publicKey,
-            validatorProfile: valPda,
-            badgeAsset: null,
-            mplCoreProgram: null,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([unauthorizedUser])
-          .rpc();
-        expect.unreachable("Should have failed for unauthorized user");
-      } catch (err: any) {
-        expect(err.message).toContain("Unauthorized");
-      }
-    });
-
-    it("approves validator1 and validator2 as active Nature Heroes", async () => {
-      const configPda = getConfigPda();
-
-      // Approve Validator 1
-      const val1Pda = getValidatorPda(validator1.publicKey);
-      await program.methods
-        .approveValidator(null, null)
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          validator: validator1.publicKey,
-          validatorProfile: val1Pda,
-          badgeAsset: null,
-          mplCoreProgram: null,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([admin])
-        .rpc();
-
-      const profile1 = await program.account.validatorProfile.fetch(val1Pda);
-      expect(profile1.isActive).toBe(true);
-      expect(profile1.validator.toBase58()).toBe(validator1.publicKey.toBase58());
-      expect(profile1.totalReviewed).toBe(0);
-
-      // Approve Validator 2
-      const val2Pda = getValidatorPda(validator2.publicKey);
-      await program.methods
-        .approveValidator(null, null)
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          validator: validator2.publicKey,
-          validatorProfile: val2Pda,
-          badgeAsset: null,
-          mplCoreProgram: null,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([admin])
-        .rpc();
-
-      const profile2 = await program.account.validatorProfile.fetch(val2Pda);
-      expect(profile2.isActive).toBe(true);
-    });
-
-    it("prevents approving an already active validator", async () => {
-      const configPda = getConfigPda();
-      const val1Pda = getValidatorPda(validator1.publicKey);
-
-      try {
-        await program.methods
-          .approveValidator(null, null)
-          .accountsPartial({
-            admin: admin.publicKey,
-            protocolConfig: configPda,
-            validator: validator1.publicKey,
-            validatorProfile: val1Pda,
-            badgeAsset: null,
-            mplCoreProgram: null,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([admin])
-          .rpc();
-        expect.unreachable("Should fail when validator is already active");
-      } catch (err: any) {
-        expect(err.message).toContain("ValidatorAlreadyActive");
-      }
-    });
-
-    it("revokes validator and prevents unauthorized revocation", async () => {
-      const configPda = getConfigPda();
-      const val3Pda = getValidatorPda(validator3.publicKey);
-
-      // Approve validator3 first
-      await program.methods
-        .approveValidator(null, null)
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          validator: validator3.publicKey,
-          validatorProfile: val3Pda,
-          badgeAsset: null,
-          mplCoreProgram: null,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([admin])
-        .rpc();
-
-      // Unauthorized user fails to revoke
-      try {
-        await program.methods
-          .revokeValidator()
-          .accountsPartial({
-            admin: unauthorizedUser.publicKey,
-            protocolConfig: configPda,
-            validator: validator3.publicKey,
-            validatorProfile: val3Pda,
-            badgeAsset: null,
-            mplCoreProgram: null,
-          })
-          .signers([unauthorizedUser])
-          .rpc();
-        expect.unreachable("Unauthorized revocation should fail");
-      } catch (err: any) {
-        expect(err.message).toContain("Unauthorized");
-      }
-
-      // Admin revokes validator3
-      await program.methods
-        .revokeValidator()
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          validator: validator3.publicKey,
-          validatorProfile: val3Pda,
-          badgeAsset: null,
-          mplCoreProgram: null,
-        })
-        .signers([admin])
-        .rpc();
-
-      const profile3 = await program.account.validatorProfile.fetch(val3Pda);
-      expect(profile3.isActive).toBe(false);
-    });
-  });
-
-  describe("3. Tree Submission & Boundary Validation", () => {
-    it("submits a tree record with valid GPS coordinates and initializes user stats", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      // Valid GPS: latitude 37.7749 * 10^7, longitude -122.4194 * 10^7
-      const lat = new anchor.BN(377749000);
-      const lng = new anchor.BN(-1224194000);
-      const projectType = 1; // Agroforestry
-      const metadataCid = "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
-
-      await program.methods
-        .submitTree(treeId, lat, lng, projectType, metadataCid)
-        .accountsPartial({
-          planter: planter.publicKey,
-          protocolConfig: configPda,
-          treeRecord: treePda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([planter])
-        .rpc();
-
-      const tree = await program.account.treeRecord.fetch(treePda);
-      expect(tree.planter.toBase58()).toBe(planter.publicKey.toBase58());
-      expect(tree.latitude.toNumber()).toBe(377749000);
-      expect(tree.longitude.toNumber()).toBe(-1224194000);
-      expect(tree.projectType).toBe(1);
-      expect(tree.status).toEqual({ pending: {} });
-      expect(tree.approvalsCount).toBe(0);
-      expect(tree.rejectionsCount).toBe(0);
-
-      const stats = await program.account.userStats.fetch(userStatsPda);
-      expect(stats.user.toBase58()).toBe(planter.publicKey.toBase58());
-      expect(stats.treesPlanted).toBe(1);
-      expect(stats.treesVerified).toBe(0);
-    });
-
-    it("rejects tree submission with invalid latitude bounds", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_invalid_lat");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      // Latitude > 90 degrees * 10^7 (91_0000_000)
-      const lat = new anchor.BN(910000000);
-      const lng = new anchor.BN(0);
-
-      try {
-        await program.methods
-          .submitTree(treeId, lat, lng, 0, "QmTestValidCid")
-          .accountsPartial({
-            planter: planter.publicKey,
-            protocolConfig: configPda,
-            treeRecord: treePda,
-            userStats: userStatsPda,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter])
-          .rpc();
-        expect.unreachable("Should have failed for latitude > 90 degrees");
-      } catch (err: any) {
-        expect(err.message).toContain("InvalidGpsCoordinates");
-      }
-    });
-
-    it("rejects tree submission with invalid longitude bounds", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_invalid_lng");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      // Longitude < -180 degrees * 10^7 (-181_0000_000)
-      const lat = new anchor.BN(0);
-      const lng = new anchor.BN(-1810000000);
-
-      try {
-        await program.methods
-          .submitTree(treeId, lat, lng, 0, "QmTestValidCid")
-          .accountsPartial({
-            planter: planter.publicKey,
-            protocolConfig: configPda,
-            treeRecord: treePda,
-            userStats: userStatsPda,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter])
-          .rpc();
-        expect.unreachable("Should have failed for longitude < -180 degrees");
-      } catch (err: any) {
-        expect(err.message).toContain("InvalidGpsCoordinates");
-      }
-    });
-
-    it("rejects tree submission with empty metadata CID", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_empty_cid");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      try {
-        await program.methods
-          .submitTree(treeId, new anchor.BN(0), new anchor.BN(0), 0, "")
-          .accountsPartial({
-            planter: planter.publicKey,
-            protocolConfig: configPda,
-            treeRecord: treePda,
-            userStats: userStatsPda,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter])
-          .rpc();
-        expect.unreachable("Should have failed for empty metadata CID");
-      } catch (err: any) {
-        expect(err.message).toContain("InvalidMetadataCid");
-      }
-    });
-
-    it("prevents duplicate tree submissions for the same planter and tree_id_bytes", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001"); // already used
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      try {
-        await program.methods
-          .submitTree(treeId, new anchor.BN(1000), new anchor.BN(1000), 0, "QmDuplicate")
-          .accountsPartial({
-            planter: planter.publicKey,
-            protocolConfig: configPda,
-            treeRecord: treePda,
-            userStats: userStatsPda,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter])
-          .rpc();
-        expect.unreachable("Duplicate submission must fail due to PDA uniqueness");
-      } catch (err: any) {
-        expect(err.message).toBeDefined();
-      }
-    });
-
-    it("blocks tree submission when protocol is paused", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_paused");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      // Pause protocol
-      await program.methods
-        .updatePause(true)
-        .accountsPartial({ admin: admin.publicKey, protocolConfig: configPda })
-        .signers([admin])
-        .rpc();
-
-      try {
-        await program.methods
-          .submitTree(treeId, new anchor.BN(0), new anchor.BN(0), 0, "QmPaused")
-          .accountsPartial({
-            planter: planter.publicKey,
-            protocolConfig: configPda,
-            treeRecord: treePda,
-            userStats: userStatsPda,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter])
-          .rpc();
-        expect.unreachable("Should fail when protocol is paused");
-      } catch (err: any) {
-        expect(err.message).toContain("ProtocolPaused");
-      }
-
-      // Unpause protocol
-      await program.methods
-        .updatePause(false)
-        .accountsPartial({ admin: admin.publicKey, protocolConfig: configPda })
-        .signers([admin])
-        .rpc();
-    });
-  });
-
-  describe("4. Review Consensus, Anti-Self-Validation & Milestone Updates", () => {
-    it("rejects planter attempting to review their own tree (anti-self-validation)", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const planterValPda = getValidatorPda(planter.publicKey);
-      const votePda = getVotePda(treePda, planter.publicKey);
-
-      // Approve planter as validator to test self-validation block
-      await program.methods
-        .approveValidator(null, null)
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          validator: planter.publicKey,
-          validatorProfile: planterValPda,
-          badgeAsset: null,
-          mplCoreProgram: null,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([admin])
-        .rpc();
-
-      try {
-        await program.methods
-          .reviewTree(true)
-          .accountsPartial({
-            validator: planter.publicKey,
-            protocolConfig: configPda,
-            validatorProfile: planterValPda,
-            planter: planter.publicKey,
-            treeRecord: treePda,
-            voteRecord: votePda,
-            userStats: userStatsPda,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter])
-          .rpc();
-        expect.unreachable("Planter self-validation must fail");
-      } catch (err: any) {
-        expect(err.message).toContain("SelfValidationNotAllowed");
-      }
-    });
-
-    it("rejects review from inactive or revoked validator", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const val3Pda = getValidatorPda(validator3.publicKey); // validator3 was revoked earlier
-      const votePda = getVotePda(treePda, validator3.publicKey);
-
-      try {
-        await program.methods
-          .reviewTree(true)
-          .accountsPartial({
-            validator: validator3.publicKey,
-            protocolConfig: configPda,
-            validatorProfile: val3Pda,
-            planter: planter.publicKey,
-            treeRecord: treePda,
-            voteRecord: votePda,
-            userStats: userStatsPda,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([validator3])
-          .rpc();
-        expect.unreachable("Revoked validator review must fail");
-      } catch (err: any) {
-        expect(err.message).toContain("ValidatorNotActive");
-      }
-    });
-
-    it("records first approval from validator1; tree remains Pending", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const val1Pda = getValidatorPda(validator1.publicKey);
-      const votePda = getVotePda(treePda, validator1.publicKey);
-
-      await program.methods
-        .reviewTree(true)
-        .accountsPartial({
-          validator: validator1.publicKey,
-          protocolConfig: configPda,
-          validatorProfile: val1Pda,
-          planter: planter.publicKey,
-          treeRecord: treePda,
-          voteRecord: votePda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([validator1])
-        .rpc();
-
-      const tree = await program.account.treeRecord.fetch(treePda);
-      expect(tree.approvalsCount).toBe(1);
-      expect(tree.rejectionsCount).toBe(0);
-      expect(tree.status).toEqual({ pending: {} });
-
-      const vote = await program.account.voteRecord.fetch(votePda);
-      expect(vote.approved).toBe(true);
-      expect(vote.validator.toBase58()).toBe(validator1.publicKey.toBase58());
-
-      const profile1 = await program.account.validatorProfile.fetch(val1Pda);
-      expect(profile1.totalReviewed).toBe(1);
-      expect(profile1.totalApproved).toBe(1);
-    });
-
-    it("rejects duplicate review vote from validator1 on the same tree", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const val1Pda = getValidatorPda(validator1.publicKey);
-      const votePda = getVotePda(treePda, validator1.publicKey);
-
-      try {
-        await program.methods
-          .reviewTree(true)
-          .accountsPartial({
-            validator: validator1.publicKey,
-            protocolConfig: configPda,
-            validatorProfile: val1Pda,
-            planter: planter.publicKey,
-            treeRecord: treePda,
-            voteRecord: votePda,
-            userStats: userStatsPda,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([validator1])
-          .rpc();
-        expect.unreachable("Duplicate vote must fail");
-      } catch (err: any) {
-        expect(err.message).toBeDefined();
-      }
-    });
-
-    it("records second approval from validator2; tree transitions to Verified and awards First Root milestone", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const val2Pda = getValidatorPda(validator2.publicKey);
-      const votePda = getVotePda(treePda, validator2.publicKey);
-
-      await program.methods
-        .reviewTree(true)
-        .accountsPartial({
-          validator: validator2.publicKey,
-          protocolConfig: configPda,
-          validatorProfile: val2Pda,
-          planter: planter.publicKey,
-          treeRecord: treePda,
-          voteRecord: votePda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([validator2])
-        .rpc();
-
-      const tree = await program.account.treeRecord.fetch(treePda);
-      expect(tree.approvalsCount).toBe(2);
-      expect(tree.status).toEqual({ verified: {} });
-      expect(tree.verifiedAt).not.toBeNull();
-
-      // Check UserStats verification count and milestone flag
-      const stats = await program.account.userStats.fetch(userStatsPda);
-      expect(stats.treesVerified).toBe(1);
-      // Bit 0 = First Root milestone flag (0x01) - unclaimed until claim_milestone_badge is called
-      expect(stats.claimedMilestones & 1).toBe(0);
-    });
-
-    it("rejects further votes once a tree is already Verified", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      // Reactivate validator3 to attempt voting on verified tree
-      const val3Pda = getValidatorPda(validator3.publicKey);
-      await program.methods
-        .approveValidator(null, null)
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          validator: validator3.publicKey,
-          validatorProfile: val3Pda,
-          badgeAsset: null,
-          mplCoreProgram: null,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([admin])
-        .rpc();
-
-      const votePda = getVotePda(treePda, validator3.publicKey);
-      try {
-        await program.methods
-          .reviewTree(true)
-          .accountsPartial({
-            validator: validator3.publicKey,
-            protocolConfig: configPda,
-            validatorProfile: val3Pda,
-            planter: planter.publicKey,
-            treeRecord: treePda,
-            voteRecord: votePda,
-            userStats: userStatsPda,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([validator3])
-          .rpc();
-        expect.unreachable("Cannot vote on verified tree");
-      } catch (err: any) {
-        expect(err.message).toContain("TreeNotPending");
-      }
-    });
-
-    it("handles two rejections resulting in Rejected status", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_rejected_002");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      // Planter submits tree 2
-      await program.methods
-        .submitTree(treeId, new anchor.BN(0), new anchor.BN(0), 0, "QmRejectTree")
-        .accountsPartial({
-          planter: planter.publicKey,
-          protocolConfig: configPda,
-          treeRecord: treePda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([planter])
-        .rpc();
-
-      // Validator 1 rejects
-      const val1Pda = getValidatorPda(validator1.publicKey);
-      const vote1Pda = getVotePda(treePda, validator1.publicKey);
-      await program.methods
-        .reviewTree(false)
-        .accountsPartial({
-          validator: validator1.publicKey,
-          protocolConfig: configPda,
-          validatorProfile: val1Pda,
-          planter: planter.publicKey,
-          treeRecord: treePda,
-          voteRecord: vote1Pda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([validator1])
-        .rpc();
-
-      let tree = await program.account.treeRecord.fetch(treePda);
-      expect(tree.rejectionsCount).toBe(1);
-      expect(tree.status).toEqual({ pending: {} });
-
-      // Validator 2 rejects -> quorum reached -> Rejected
-      const val2Pda = getValidatorPda(validator2.publicKey);
-      const vote2Pda = getVotePda(treePda, validator2.publicKey);
-      await program.methods
-        .reviewTree(false)
-        .accountsPartial({
-          validator: validator2.publicKey,
-          protocolConfig: configPda,
-          validatorProfile: val2Pda,
-          planter: planter.publicKey,
-          treeRecord: treePda,
-          voteRecord: vote2Pda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([validator2])
-        .rpc();
-
-      tree = await program.account.treeRecord.fetch(treePda);
-      expect(tree.rejectionsCount).toBe(2);
-      expect(tree.status).toEqual({ rejected: {} });
-
-      // Planter verified tree count remains 1
-      const stats = await program.account.userStats.fetch(userStatsPda);
-      expect(stats.treesVerified).toBe(1);
-    });
-
-    it("1-to-1 split remains Pending until a 3rd validator breaks the tie", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_split_003");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      // Planter submits tree 3
-      await program.methods
-        .submitTree(treeId, new anchor.BN(100000), new anchor.BN(100000), 2, "QmSplitTree")
-        .accountsPartial({
-          planter: planter.publicKey,
-          protocolConfig: configPda,
-          treeRecord: treePda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([planter])
-        .rpc();
-
-      // Validator 1 approves
-      const val1Pda = getValidatorPda(validator1.publicKey);
-      const vote1Pda = getVotePda(treePda, validator1.publicKey);
-      await program.methods
-        .reviewTree(true)
-        .accountsPartial({
-          validator: validator1.publicKey,
-          protocolConfig: configPda,
-          validatorProfile: val1Pda,
-          planter: planter.publicKey,
-          treeRecord: treePda,
-          voteRecord: vote1Pda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([validator1])
-        .rpc();
-
-      // Validator 2 rejects
-      const val2Pda = getValidatorPda(validator2.publicKey);
-      const vote2Pda = getVotePda(treePda, validator2.publicKey);
-      await program.methods
-        .reviewTree(false)
-        .accountsPartial({
-          validator: validator2.publicKey,
-          protocolConfig: configPda,
-          validatorProfile: val2Pda,
-          planter: planter.publicKey,
-          treeRecord: treePda,
-          voteRecord: vote2Pda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([validator2])
-        .rpc();
-
-      // 1 approval, 1 rejection -> status MUST remain Pending!
-      let tree = await program.account.treeRecord.fetch(treePda);
-      expect(tree.approvalsCount).toBe(1);
-      expect(tree.rejectionsCount).toBe(1);
-      expect(tree.status).toEqual({ pending: {} });
-
-      // Validator 3 approves -> 2 approvals reached -> Verified!
-      const val3Pda = getValidatorPda(validator3.publicKey);
-      const vote3Pda = getVotePda(treePda, validator3.publicKey);
-      await program.methods
-        .reviewTree(true)
-        .accountsPartial({
-          validator: validator3.publicKey,
-          protocolConfig: configPda,
-          validatorProfile: val3Pda,
-          planter: planter.publicKey,
-          treeRecord: treePda,
-          voteRecord: vote3Pda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([validator3])
-        .rpc();
-
-      tree = await program.account.treeRecord.fetch(treePda);
-      expect(tree.approvalsCount).toBe(2);
-      expect(tree.rejectionsCount).toBe(1);
-      expect(tree.status).toEqual({ verified: {} });
-
-      // Planter verified tree count is now 2
-      const stats = await program.account.userStats.fetch(userStatsPda);
-      expect(stats.treesVerified).toBe(2);
-      expect(stats.treesPlanted).toBe(3);
-    });
-  });
-
-  describe("7. Naturre Tree Collection Lifecycle", () => {
-    it("rejects unauthorized user trying to initialize tree collection", async () => {
-      const configPda = getConfigPda();
-      const fakeCollection = Keypair.generate();
-
-      try {
-        await program.methods
-          .initializeTreeCollection(
-            "Naturre Tree Collection",
-            "https://arweave.net/tree-collection-metadata"
-          )
-          .accountsPartial({
-            admin: unauthorizedUser.publicKey,
-            protocolConfig: configPda,
-            collection: fakeCollection.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([unauthorizedUser, fakeCollection])
-          .rpc();
-        expect.unreachable("Should have failed for unauthorized user");
-      } catch (err: any) {
-        expect(err.message).toMatch(/UnauthorizedAdmin|6000|0x1770/);
-      }
-    });
-
-    it("allows admin to initialize the official Naturre Tree Collection", async () => {
-      const configPda = getConfigPda();
-
-      await program.methods
-        .initializeTreeCollection(
-          "Naturre Tree Collection",
-          "https://arweave.net/tree-collection-metadata"
-        )
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          collection: treeCollectionKeypair.publicKey,
-          mplCoreProgram: MPL_CORE_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([admin, treeCollectionKeypair])
-        .rpc();
-
-      const config = await program.account.protocolConfig.fetch(configPda);
-      expect(config.treeCollection).not.toBeNull();
-      expect(config.treeCollection!.toBase58()).toBe(
-        treeCollectionKeypair.publicKey.toBase58()
-      );
-    });
-
-    it("prevents re-initialization of the Tree Collection", async () => {
-      const configPda = getConfigPda();
-      const secondCollection = Keypair.generate();
-
-      try {
-        await program.methods
-          .initializeTreeCollection(
-            "Naturre Tree Collection 2",
-            "https://arweave.net/tree-collection-metadata-2"
-          )
-          .accountsPartial({
-            admin: admin.publicKey,
-            protocolConfig: configPda,
-            collection: secondCollection.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([admin, secondCollection])
-          .rpc();
-        expect.unreachable("Should have failed duplicate initialization");
-      } catch (err: any) {
-        expect(err.message).toMatch(/TreeCollectionAlreadyInitialized|6018/);
-      }
-    });
-  });
-
-  describe("8. Naturre Tree NFT Minting", () => {
-    it("rejects non-planter attempting to mint NFT for a verified tree", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const fakeNft = Keypair.generate();
-
-      try {
-        await program.methods
-          .mintTreeNft("Naturre Tree #1", "https://arweave.net/tree-1")
-          .accountsPartial({
-            planter: unauthorizedUser.publicKey,
-            protocolConfig: configPda,
-            treeRecord: treePda,
-            collection: treeCollectionKeypair.publicKey,
-            nftAsset: fakeNft.publicKey,
-            userStats: userStatsPda,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([unauthorizedUser, fakeNft])
-          .rpc();
-        expect.unreachable("Should have failed for non-planter");
-      } catch (err: any) {
-        // Seeds constraint on tree_record or InvalidPlanter
-        expect(err.message).toMatch(/ConstraintSeeds|InvalidPlanter|2006/);
-      }
-    });
-
-    it("rejects minting with an invalid or spoofed collection account", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const fakeNft = Keypair.generate();
-      const forgedCollection = Keypair.generate();
-
-      try {
-        await program.methods
-          .mintTreeNft("Naturre Tree #1", "https://arweave.net/tree-1")
-          .accountsPartial({
-            planter: planter.publicKey,
-            protocolConfig: configPda,
-            treeRecord: treePda,
-            collection: forgedCollection.publicKey,
-            nftAsset: fakeNft.publicKey,
-            userStats: userStatsPda,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, fakeNft])
-          .rpc();
-        expect.unreachable("Should have failed for forged collection");
-      } catch (err: any) {
-        expect(err.message).toMatch(/InvalidCollection|6020/);
-      }
-    });
-
-    it("rejects minting for a tree that is still Pending", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_pending_004");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const fakeNft = Keypair.generate();
-
-      // Submit tree 4 (pending)
-      await program.methods
-        .submitTree(treeId, new anchor.BN(100000), new anchor.BN(100000), 1, "QmPendingTree")
-        .accountsPartial({
-          planter: planter.publicKey,
-          protocolConfig: configPda,
-          treeRecord: treePda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([planter])
-        .rpc();
-
-      try {
-        await program.methods
-          .mintTreeNft("Naturre Tree #4", "https://arweave.net/tree-4")
-          .accountsPartial({
-            planter: planter.publicKey,
-            protocolConfig: configPda,
-            treeRecord: treePda,
-            collection: treeCollectionKeypair.publicKey,
-            nftAsset: fakeNft.publicKey,
-            userStats: userStatsPda,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, fakeNft])
-          .rpc();
-        expect.unreachable("Should have failed for pending tree");
-      } catch (err: any) {
-        expect(err.message).toMatch(/TreeNotVerified|6013/);
-      }
-    });
-
-    it("rejects minting for a Rejected tree", async () => {
-      const configPda = getConfigPda();
-      // Tree 2 was rejected in Section 4
-      const treeId = createTreeId("tree_rejected_002");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const fakeNft = Keypair.generate();
-
-      try {
-        await program.methods
-          .mintTreeNft("Naturre Tree #2", "https://arweave.net/tree-2")
-          .accountsPartial({
-            planter: planter.publicKey,
-            protocolConfig: configPda,
-            treeRecord: treePda,
-            collection: treeCollectionKeypair.publicKey,
-            nftAsset: fakeNft.publicKey,
-            userStats: userStatsPda,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, fakeNft])
-          .rpc();
-        expect.unreachable("Should have failed for rejected tree");
-      } catch (err: any) {
-        expect(err.message).toMatch(/TreeNotVerified|6013/);
-      }
-    });
-
-    it("successfully mints a transferable Metaplex Core NFT for verified tree_001", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      // Verify initial state
-      let tree = await program.account.treeRecord.fetch(treePda);
-      expect(tree.status).toEqual({ verified: {} });
-      expect(tree.nftAsset).toBeNull();
-
-      let stats = await program.account.userStats.fetch(userStatsPda);
-      const initialNftsMinted = stats.nftsMinted;
-
-      // Planter mints the NFT
-      await program.methods
-        .mintTreeNft("Naturre Tree #1", "https://arweave.net/tree-nft-1")
-        .accountsPartial({
-          planter: planter.publicKey,
-          protocolConfig: configPda,
-          treeRecord: treePda,
-          collection: treeCollectionKeypair.publicKey,
-          nftAsset: treeNftKeypair.publicKey,
-          userStats: userStatsPda,
-          mplCoreProgram: MPL_CORE_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([planter, treeNftKeypair])
-        .rpc();
-
-      // Verify on-chain state updates
-      tree = await program.account.treeRecord.fetch(treePda);
-      expect(tree.status).toEqual({ minted: {} });
-      expect(tree.nftAsset).not.toBeNull();
-      expect(tree.nftAsset!.toBase58()).toBe(treeNftKeypair.publicKey.toBase58());
-
-      stats = await program.account.userStats.fetch(userStatsPda);
-      expect(stats.nftsMinted).toBe(initialNftsMinted + 1);
-
-      // Verify digital asset ownership with Umi
-      const umi = createUmi(provider.connection).use(mplCore());
-      const rawAsset = await provider.connection.getAccountInfo(treeNftKeypair.publicKey, "confirmed");
-      console.log("Raw Tree NFT Account:", rawAsset ? { owner: rawAsset.owner.toBase58(), dataLen: rawAsset.data.length, data0: rawAsset.data[0] } : null);
-      const asset = await fetchAsset(umi, toUmiPublicKey(treeNftKeypair.publicKey.toBase58()), { skipDerivePlugins: true });
-      expect(asset.owner).toBe(planter.publicKey.toBase58());
-      expect(asset.name).toBe("Naturre Tree #1");
-      expect(asset.uri).toBe("https://arweave.net/tree-nft-1");
-    });
-
-    it("prevents duplicate NFT minting for an already minted tree", async () => {
-      const configPda = getConfigPda();
-      const treeId = createTreeId("tree_001");
-      const treePda = getTreePda(planter.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const duplicateNft = Keypair.generate();
-
-      try {
-        await program.methods
-          .mintTreeNft("Naturre Tree #1 Duplicate", "https://arweave.net/tree-nft-1-dup")
-          .accountsPartial({
-            planter: planter.publicKey,
-            protocolConfig: configPda,
-            treeRecord: treePda,
-            collection: treeCollectionKeypair.publicKey,
-            nftAsset: duplicateNft.publicKey,
-            userStats: userStatsPda,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, duplicateNft])
-          .rpc();
-        expect.unreachable("Should have failed for already minted tree");
-      } catch (err: any) {
-        expect(err.message).toMatch(/TreeNotVerified|TreeAlreadyMinted|6013|6014/);
-      }
-    });
-  });
-
-  describe("9. Tree NFT Transferability", () => {
-    it("allows the planter to freely transfer the tree NFT to another wallet", async () => {
-      const umi = createUmi(provider.connection).use(mplCore());
-      const planterSigner = createSignerFromKeypair(umi, fromWeb3JsKeypair(planter));
-      umi.use(signerIdentity(planterSigner));
-
-      // Transfer NFT from planter to recipient
-      await transferV1(umi, {
-        asset: toUmiPublicKey(treeNftKeypair.publicKey.toBase58()),
-        newOwner: toUmiPublicKey(recipient.publicKey.toBase58()),
-        collection: toUmiPublicKey(treeCollectionKeypair.publicKey.toBase58()),
-      }).sendAndConfirm(umi);
-
-      // Verify new owner on-chain
-      const asset = await fetchAsset(umi, toUmiPublicKey(treeNftKeypair.publicKey.toBase58()), { skipDerivePlugins: true });
-      expect(asset.owner).toBe(recipient.publicKey.toBase58());
-    });
-  });
-
-  describe("10. Nature Hero Credential Badge Security & Lifecycle", () => {
-    const badgeAssetKeypair = Keypair.generate();
-    const valWithBadgePda = getValidatorPda(validatorWithBadge.publicKey);
-
-    it("issues a non-transferable Nature Hero badge upon validator approval", async () => {
-      const configPda = getConfigPda();
-
-      await program.methods
-        .approveValidator("Nature Hero Credential", "https://arweave.net/hero-badge")
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          validator: validatorWithBadge.publicKey,
-          validatorProfile: valWithBadgePda,
-          badgeAsset: badgeAssetKeypair.publicKey,
-          mplCoreProgram: MPL_CORE_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([admin, badgeAssetKeypair])
-        .rpc();
-
-      const profile = await program.account.validatorProfile.fetch(valWithBadgePda);
-      expect(profile.isActive).toBe(true);
-      expect(profile.badgeAsset).not.toBeNull();
-      expect(profile.badgeAsset!.toBase58()).toBe(badgeAssetKeypair.publicKey.toBase58());
-
-      // Check badge on Metaplex Core
-      const umi = createUmi(provider.connection).use(mplCore());
-      const rawBadge = await provider.connection.getAccountInfo(badgeAssetKeypair.publicKey, "confirmed");
-      console.log("Raw Badge Account:", rawBadge ? { owner: rawBadge.owner.toBase58(), dataLen: rawBadge.data.length, data0: rawBadge.data[0] } : null);
-      const asset = await fetchAsset(umi, toUmiPublicKey(badgeAssetKeypair.publicKey.toBase58()), { skipDerivePlugins: true });
-      expect(asset.owner).toBe(validatorWithBadge.publicKey.toBase58());
-      expect(asset.name).toBe("Nature Hero Credential");
-    });
-
-    it("prevents transferring the Nature Hero badge (verifying soulbound freeze delegate)", async () => {
-      const umi = createUmi(provider.connection).use(mplCore());
-      const valSigner = createSignerFromKeypair(umi, fromWeb3JsKeypair(validatorWithBadge));
-      umi.use(signerIdentity(valSigner));
-
-      try {
-        await transferV1(umi, {
-          asset: toUmiPublicKey(badgeAssetKeypair.publicKey.toBase58()),
-          newOwner: toUmiPublicKey(recipient.publicKey.toBase58()),
-        }).sendAndConfirm(umi);
-        expect.unreachable("Badge transfer should have been rejected by freeze delegate");
-      } catch (err: any) {
-        // Metaplex Core throws CannotTransferFrozenAsset (0x11 / 17)
-        expect(err.message).toBeDefined();
-      }
-    });
-
-    it("allows admin to revoke validator and burns the credential badge", async () => {
-      const configPda = getConfigPda();
-
-      await program.methods
-        .revokeValidator()
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          validator: validatorWithBadge.publicKey,
-          validatorProfile: valWithBadgePda,
-          badgeAsset: badgeAssetKeypair.publicKey,
-          mplCoreProgram: MPL_CORE_PROGRAM_ID,
-        })
-        .signers([admin])
-        .rpc();
-
-      await new Promise((resolve) => setTimeout(resolve, 600));
-
-      const profile = await program.account.validatorProfile.fetch(valWithBadgePda);
-      expect(profile.isActive).toBe(false);
-      expect(profile.badgeAsset).toBeNull();
-
-      // Check that the badge asset was burned on-chain
-      const accountInfo = await provider.connection.getAccountInfo(badgeAssetKeypair.publicKey, "confirmed");
-      expect(accountInfo === null || accountInfo.data[0] === 0).toBe(true);
-    });
-  });
-
-  describe("11. Naturre Milestone Badge Collection & Claiming Lifecycle", () => {
-    const submitAndVerifyTree = async (planterKeypair: Keypair, treeName: string) => {
-      const treeId = createTreeId(treeName);
-      const treePda = getTreePda(planterKeypair.publicKey, treeId);
-      const statsPda = getUserStatsPda(planterKeypair.publicKey);
-      const configPda = getConfigPda();
-      const val1Pda = getValidatorPda(validator1.publicKey);
-      const val2Pda = getValidatorPda(validator2.publicKey);
-      const vote1Pda = getVotePda(treePda, validator1.publicKey);
-      const vote2Pda = getVotePda(treePda, validator2.publicKey);
-
-      await program.methods
-        .submitTree(
-          treeId,
-          new anchor.BN(45 * 10_000_000),
-          new anchor.BN(10 * 10_000_000),
-          0,
-          "QmTestMilestoneCid"
-        )
-        .accountsPartial({
-          planter: planterKeypair.publicKey,
-          protocolConfig: configPda,
-          treeRecord: treePda,
-          userStats: statsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([planterKeypair])
-        .rpc();
-
-      await program.methods
-        .reviewTree(true)
-        .accountsPartial({
-          validator: validator1.publicKey,
-          protocolConfig: configPda,
-          validatorProfile: val1Pda,
-          planter: planterKeypair.publicKey,
-          treeRecord: treePda,
-          voteRecord: vote1Pda,
-          userStats: statsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([validator1])
-        .rpc();
-
-      await program.methods
-        .reviewTree(true)
-        .accountsPartial({
-          validator: validator2.publicKey,
-          protocolConfig: configPda,
-          validatorProfile: val2Pda,
-          planter: planterKeypair.publicKey,
-          treeRecord: treePda,
-          voteRecord: vote2Pda,
-          userStats: statsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([validator2])
-        .rpc();
-    };
-
-    it("rejects unauthorized user trying to initialize milestone collection", async () => {
-      const configPda = getConfigPda();
-      const fakeCollection = Keypair.generate();
-
-      try {
-        await program.methods
-          .initializeMilestoneCollection(
-            "Naturre Milestone Badges",
-            "https://devnet.naturre.org/metadata/milestones/collection.json"
-          )
-          .accountsPartial({
-            admin: unauthorizedUser.publicKey,
-            protocolConfig: configPda,
-            collection: fakeCollection.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([unauthorizedUser, fakeCollection])
-          .rpc();
-        expect.unreachable("Unauthorized user must not be able to initialize milestone collection");
-      } catch (err: any) {
-        expect(err.message).toContain("UnauthorizedAdmin");
-      }
-    });
-
-    it("allows admin to initialize the official Naturre Milestone Badge Collection", async () => {
-      const configPda = getConfigPda();
-
-      await program.methods
-        .initializeMilestoneCollection(
-          "Naturre Milestone Badges",
-          "https://devnet.naturre.org/metadata/milestones/collection.json"
-        )
-        .accountsPartial({
-          admin: admin.publicKey,
-          protocolConfig: configPda,
-          collection: milestoneCollectionKeypair.publicKey,
-          mplCoreProgram: MPL_CORE_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([admin, milestoneCollectionKeypair])
-        .rpc();
-
-      const config = await program.account.protocolConfig.fetch(configPda);
-      expect(config.badgeCollection).not.toBeNull();
-      expect(config.badgeCollection!.toBase58()).toBe(milestoneCollectionKeypair.publicKey.toBase58());
-
-      // Verify on Metaplex Core via Umi
-      const umi = createUmi(provider.connection).use(mplCore());
-      const collectionAsset = await fetchCollection(umi, toUmiPublicKey(milestoneCollectionKeypair.publicKey.toBase58()));
-      expect(collectionAsset.name).toBe("Naturre Milestone Badges");
-      expect(collectionAsset.updateAuthority).toBe(configPda.toBase58());
-    });
-
-    it("prevents re-initialization of the Milestone Badge Collection", async () => {
-      const configPda = getConfigPda();
-      const duplicateKeypair = Keypair.generate();
-
-      try {
-        await program.methods
-          .initializeMilestoneCollection(
-            "Duplicate Milestone Collection",
-            "https://devnet.naturre.org/metadata/milestones/dup.json"
-          )
-          .accountsPartial({
-            admin: admin.publicKey,
-            protocolConfig: configPda,
-            collection: duplicateKeypair.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([admin, duplicateKeypair])
-          .rpc();
-        expect.unreachable("Re-initializing milestone collection must fail");
-      } catch (err: any) {
-        expect(err.message).toContain("MilestoneCollectionAlreadyInitialized");
-      }
-    });
-
-    it("rejects claim for milestone tier 0 (First Root) if user has 0 verified trees", async () => {
-      const configPda = getConfigPda();
-      const zeroTreesUser = Keypair.generate();
-      const airdropTx = await provider.connection.requestAirdrop(zeroTreesUser.publicKey, 2 * LAMPORTS_PER_SOL);
-      const bh = await provider.connection.getLatestBlockhash();
-      await provider.connection.confirmTransaction({ signature: airdropTx, ...bh });
-
-      // Submit an unverified tree so UserStats exists
-      const treeId = createTreeId("zero_tree_001");
-      const treePda = getTreePda(zeroTreesUser.publicKey, treeId);
-      const userStatsPda = getUserStatsPda(zeroTreesUser.publicKey);
-
-      await program.methods
-        .submitTree(
-          treeId,
-          new anchor.BN(45 * 10_000_000),
-          new anchor.BN(10 * 10_000_000),
-          0,
-          "QmZeroTreesCid"
-        )
-        .accountsPartial({
-          planter: zeroTreesUser.publicKey,
-          protocolConfig: configPda,
-          treeRecord: treePda,
-          userStats: userStatsPda,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([zeroTreesUser])
-        .rpc();
-
-      const badgeAsset = Keypair.generate();
-      try {
-        await program.methods
-          .claimMilestoneBadge(0, null, null)
-          .accountsPartial({
-            user: zeroTreesUser.publicKey,
-            protocolConfig: configPda,
-            userStats: userStatsPda,
-            badgeAsset: badgeAsset.publicKey,
-            milestoneCollection: milestoneCollectionKeypair.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([zeroTreesUser, badgeAsset])
-          .rpc();
-        expect.unreachable("User with 0 verified trees cannot claim First Root");
-      } catch (err: any) {
-        expect(err.message).toContain("MilestoneNotReached");
-      }
-    });
-
-    it("rejects claim for milestone tier 1 (Grove Builder) if user has fewer than 10 verified trees", async () => {
-      const configPda = getConfigPda();
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const stats = await program.account.userStats.fetch(userStatsPda);
-      expect(stats.treesVerified).toBe(2);
-      expect(stats.treesVerified).toBeLessThan(10);
-
-      const badgeAsset = Keypair.generate();
-      try {
-        await program.methods
-          .claimMilestoneBadge(1, null, null)
-          .accountsPartial({
-            user: planter.publicKey,
-            protocolConfig: configPda,
-            userStats: userStatsPda,
-            badgeAsset: badgeAsset.publicKey,
-            milestoneCollection: milestoneCollectionKeypair.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, badgeAsset])
-          .rpc();
-        expect.unreachable("User with 1 verified tree cannot claim Grove Builder");
-      } catch (err: any) {
-        expect(err.message).toContain("MilestoneNotReached");
-      }
-    });
-
-    it("rejects claim for milestone tier 2 (Forest Guardian) if user has fewer than 50 verified trees", async () => {
-      const configPda = getConfigPda();
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      const badgeAsset = Keypair.generate();
-      try {
-        await program.methods
-          .claimMilestoneBadge(2, null, null)
-          .accountsPartial({
-            user: planter.publicKey,
-            protocolConfig: configPda,
-            userStats: userStatsPda,
-            badgeAsset: badgeAsset.publicKey,
-            milestoneCollection: milestoneCollectionKeypair.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, badgeAsset])
-          .rpc();
-        expect.unreachable("User with 1 verified tree cannot claim Forest Guardian");
-      } catch (err: any) {
-        expect(err.message).toContain("MilestoneNotReached");
-      }
-    });
-
-    it("rejects claim with invalid milestone tier (e.g. tier 3)", async () => {
-      const configPda = getConfigPda();
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const badgeAsset = Keypair.generate();
-
-      try {
-        await program.methods
-          .claimMilestoneBadge(3, null, null)
-          .accountsPartial({
-            user: planter.publicKey,
-            protocolConfig: configPda,
-            userStats: userStatsPda,
-            badgeAsset: badgeAsset.publicKey,
-            milestoneCollection: milestoneCollectionKeypair.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, badgeAsset])
-          .rpc();
-        expect.unreachable("Invalid milestone tier must be rejected");
-      } catch (err: any) {
-        expect(err.message).toContain("InvalidMilestoneTier");
-      }
-    });
-
-    it("rejects claim with an invalid or spoofed milestone collection account", async () => {
-      const configPda = getConfigPda();
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const badgeAsset = Keypair.generate();
-
-      try {
-        await program.methods
-          .claimMilestoneBadge(0, null, null)
-          .accountsPartial({
-            user: planter.publicKey,
-            protocolConfig: configPda,
-            userStats: userStatsPda,
-            badgeAsset: badgeAsset.publicKey,
-            milestoneCollection: treeCollectionKeypair.publicKey, // wrong collection!
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, badgeAsset])
-          .rpc();
-        expect.unreachable("Claiming with spoofed collection must fail");
-      } catch (err: any) {
-        expect(err.message).toContain("InvalidCollection");
-      }
-    });
-
-    it("successfully claims First Root milestone badge (tier 0) for verified planter", async () => {
-      const configPda = getConfigPda();
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-
-      await program.methods
-        .claimMilestoneBadge(0, null, null)
-        .accountsPartial({
-          user: planter.publicKey,
-          protocolConfig: configPda,
-          userStats: userStatsPda,
-          badgeAsset: firstRootBadgeKeypair.publicKey,
-          milestoneCollection: milestoneCollectionKeypair.publicKey,
-          mplCoreProgram: MPL_CORE_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([planter, firstRootBadgeKeypair])
-        .rpc();
-
-      // Check UserStats claimed_milestones bitmask: Bit 0 (0x01) must be set
-      const stats = await program.account.userStats.fetch(userStatsPda);
-      expect(stats.claimedMilestones & 1).toBe(1);
-
-      // Verify asset on Metaplex Core via Umi
-      const umi = createUmi(provider.connection).use(mplCore());
-      const asset = await fetchAsset(umi, toUmiPublicKey(firstRootBadgeKeypair.publicKey.toBase58()), {
-        skipDerivePlugins: true,
-      });
-      expect(asset.owner).toBe(planter.publicKey.toBase58());
-      expect(asset.name).toBe("First Root Milestone");
-    });
-
-    it("prevents duplicate claim of First Root milestone (tier 0)", async () => {
-      const configPda = getConfigPda();
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const duplicateAsset = Keypair.generate();
-
-      try {
-        await program.methods
-          .claimMilestoneBadge(0, null, null)
-          .accountsPartial({
-            user: planter.publicKey,
-            protocolConfig: configPda,
-            userStats: userStatsPda,
-            badgeAsset: duplicateAsset.publicKey,
-            milestoneCollection: milestoneCollectionKeypair.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, duplicateAsset])
-          .rpc();
-        expect.unreachable("Duplicate milestone claim must fail");
-      } catch (err: any) {
-        expect(err.message).toContain("MilestoneAlreadyClaimed");
-      }
-    });
-
-    it("allows planter to freely transfer the First Root milestone badge to another wallet", async () => {
-      const umi = createUmi(provider.connection).use(mplCore());
-      const planterSigner = createSignerFromKeypair(umi, fromWeb3JsKeypair(planter));
-      umi.use(signerIdentity(planterSigner));
-
-      await transferV1(umi, {
-        asset: toUmiPublicKey(firstRootBadgeKeypair.publicKey.toBase58()),
-        newOwner: toUmiPublicKey(recipient.publicKey.toBase58()),
-        collection: toUmiPublicKey(milestoneCollectionKeypair.publicKey.toBase58()),
-      }).sendAndConfirm(umi);
-
-      const transferredAsset = await fetchAsset(umi, toUmiPublicKey(firstRootBadgeKeypair.publicKey.toBase58()), {
-        skipDerivePlugins: true,
-      });
-      expect(transferredAsset.owner).toBe(recipient.publicKey.toBase58());
-    });
-
-    it("qualifies for Grove Builder (10 trees) and claims tier 1 milestone badge", async () => {
-      // Planter currently has 2 verified trees (tree_001, tree_split_003). Submit and verify 8 more trees (tree_003 to tree_010)
-      for (let i = 3; i <= 10; i++) {
-        await submitAndVerifyTree(planter, `tree_${String(i).padStart(3, "0")}`);
-      }
-
-      const configPda = getConfigPda();
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const statsBefore = await program.account.userStats.fetch(userStatsPda);
-      expect(statsBefore.treesVerified).toBe(10);
-      expect((statsBefore.claimedMilestones & 2) === 0).toBe(true); // Tier 1 not yet claimed
-
-      await program.methods
-        .claimMilestoneBadge(1, null, null)
-        .accountsPartial({
-          user: planter.publicKey,
-          protocolConfig: configPda,
-          userStats: userStatsPda,
-          badgeAsset: groveBuilderBadgeKeypair.publicKey,
-          milestoneCollection: milestoneCollectionKeypair.publicKey,
-          mplCoreProgram: MPL_CORE_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([planter, groveBuilderBadgeKeypair])
-        .rpc();
-
-      // Check UserStats claimed_milestones bitmask: Bit 0 and Bit 1 must be set (0b00000011 = 3)
-      const statsAfter = await program.account.userStats.fetch(userStatsPda);
-      expect(statsAfter.claimedMilestones & 2).toBe(2);
-      expect(statsAfter.claimedMilestones).toBe(3);
-
-      // Verify asset on Metaplex Core via Umi
-      const umi = createUmi(provider.connection).use(mplCore());
-      const asset = await fetchAsset(umi, toUmiPublicKey(groveBuilderBadgeKeypair.publicKey.toBase58()), {
-        skipDerivePlugins: true,
-      });
-      expect(asset.owner).toBe(planter.publicKey.toBase58());
-      expect(asset.name).toBe("Grove Builder Milestone");
-    });
-
-    it("prevents duplicate claim of Grove Builder milestone (tier 1)", async () => {
-      const configPda = getConfigPda();
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const duplicateAsset = Keypair.generate();
-
-      try {
-        await program.methods
-          .claimMilestoneBadge(1, null, null)
-          .accountsPartial({
-            user: planter.publicKey,
-            protocolConfig: configPda,
-            userStats: userStatsPda,
-            badgeAsset: duplicateAsset.publicKey,
-            milestoneCollection: milestoneCollectionKeypair.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, duplicateAsset])
-          .rpc();
-        expect.unreachable("Duplicate Grove Builder claim must fail");
-      } catch (err: any) {
-        expect(err.message).toContain("MilestoneAlreadyClaimed");
-      }
-    });
-
-    it(
-      "qualifies for Forest Guardian (50 trees) and claims tier 2 milestone badge",
-      async () => {
-      // Planter currently has 10 verified trees. Submit and verify 40 more trees (tree_011 to tree_050)
-      for (let i = 11; i <= 50; i++) {
-        await submitAndVerifyTree(planter, `tree_${String(i).padStart(3, "0")}`);
-      }
-
-      const configPda = getConfigPda();
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const statsBefore = await program.account.userStats.fetch(userStatsPda);
-      expect(statsBefore.treesVerified).toBe(50);
-      expect((statsBefore.claimedMilestones & 4) === 0).toBe(true); // Tier 2 not yet claimed
-
-      await program.methods
-        .claimMilestoneBadge(2, null, null)
-        .accountsPartial({
-          user: planter.publicKey,
-          protocolConfig: configPda,
-          userStats: userStatsPda,
-          badgeAsset: forestGuardianBadgeKeypair.publicKey,
-          milestoneCollection: milestoneCollectionKeypair.publicKey,
-          mplCoreProgram: MPL_CORE_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
-        .signers([planter, forestGuardianBadgeKeypair])
-        .rpc();
-
-      // Check UserStats claimed_milestones bitmask: Bits 0, 1, 2 must be set (0b00000111 = 7)
-      const statsAfter = await program.account.userStats.fetch(userStatsPda);
-      expect(statsAfter.claimedMilestones & 4).toBe(4);
-      expect(statsAfter.claimedMilestones).toBe(7);
-
-      // Verify asset on Metaplex Core via Umi
-      const umi = createUmi(provider.connection).use(mplCore());
-      const asset = await fetchAsset(umi, toUmiPublicKey(forestGuardianBadgeKeypair.publicKey.toBase58()), {
-        skipDerivePlugins: true,
-      });
-      expect(asset.owner).toBe(planter.publicKey.toBase58());
-      expect(asset.name).toBe("Forest Guardian Milestone");
-    }, 180000);
-
-    it("prevents duplicate claim of Forest Guardian milestone (tier 2)", async () => {
-      const configPda = getConfigPda();
-      const userStatsPda = getUserStatsPda(planter.publicKey);
-      const duplicateAsset = Keypair.generate();
-
-      try {
-        await program.methods
-          .claimMilestoneBadge(2, null, null)
-          .accountsPartial({
-            user: planter.publicKey,
-            protocolConfig: configPda,
-            userStats: userStatsPda,
-            badgeAsset: duplicateAsset.publicKey,
-            milestoneCollection: milestoneCollectionKeypair.publicKey,
-            mplCoreProgram: MPL_CORE_PROGRAM_ID,
-            systemProgram: SystemProgram.programId,
-          })
-          .signers([planter, duplicateAsset])
-          .rpc();
-        expect.unreachable("Duplicate Forest Guardian claim must fail");
-      } catch (err: any) {
-        expect(err.message).toContain("MilestoneAlreadyClaimed");
-      }
-    });
-
-    it("verifies that all three milestone badges were claimed independently and can be transferred", async () => {
-      const umi = createUmi(provider.connection).use(mplCore());
-      const planterSigner = createSignerFromKeypair(umi, fromWeb3JsKeypair(planter));
-      umi.use(signerIdentity(planterSigner));
-
-      // Transfer Grove Builder badge
-      await transferV1(umi, {
-        asset: toUmiPublicKey(groveBuilderBadgeKeypair.publicKey.toBase58()),
-        newOwner: toUmiPublicKey(recipient.publicKey.toBase58()),
-        collection: toUmiPublicKey(milestoneCollectionKeypair.publicKey.toBase58()),
-      }).sendAndConfirm(umi);
-
-      // Transfer Forest Guardian badge
-      await transferV1(umi, {
-        asset: toUmiPublicKey(forestGuardianBadgeKeypair.publicKey.toBase58()),
-        newOwner: toUmiPublicKey(recipient.publicKey.toBase58()),
-        collection: toUmiPublicKey(milestoneCollectionKeypair.publicKey.toBase58()),
-      }).sendAndConfirm(umi);
-
-      const transferredGrove = await fetchAsset(umi, toUmiPublicKey(groveBuilderBadgeKeypair.publicKey.toBase58()), {
-        skipDerivePlugins: true,
-      });
-      expect(transferredGrove.owner).toBe(recipient.publicKey.toBase58());
-
-      const transferredGuardian = await fetchAsset(umi, toUmiPublicKey(forestGuardianBadgeKeypair.publicKey.toBase58()), {
-        skipDerivePlugins: true,
-      });
-      expect(transferredGuardian.owner).toBe(recipient.publicKey.toBase58());
-    }, 60000);
-  });
-});
+  })
+
+  it("buildClanMintTx: attestor co-signed, user-signed clan mint lands", async () => {
+    const built = await buildClanMintTx(sp(), { wallet: wE.publicKey, attestor, accountHash: hE, categoryId: TERRA, metadataUri: "ipfs://bafyservermint" })
+    sigs.push(await userSend(built.transaction, wE))
+    const m = await clan.account.membership.fetch(pk(built.membership))
+    expect(m.wallet.toBase58()).toBe(wE.publicKey.toBase58())
+    await expectFail(buildClanMintTx(sp(), { wallet: wE.publicKey, attestor, accountHash: hE, categoryId: TERRA, metadataUri: "ipfs://x" }), "already holds")
+    await expectFail(buildClanMintTx(sp(), { wallet: wE.publicKey, attestor: stranger, accountHash: randomHash(), categoryId: TERRA, metadataUri: "ipfs://x" }), "does not match on-chain attestor")
+  })
+
+  it("buildSubmitTreeTx + two hero votes + buildMintCertificateTx issue a certificate", async () => {
+    const treeId = randomHash()
+    const built = await buildSubmitTreeTx(sp(), {
+      planter: wE.publicKey, attestor, treeId, planterAccountHash: hE, evidenceHash: randomHash(), locationCommitment: randomHash(),
+      projectType: 1, metadataCid: "bafyservertree", replaces: null,
+    })
+    sigs.push(await userSend(built.transaction, wE))
+    treePda = pk(built.treePda)
+    await expectFail(certificatePreflight(sp(), treeId), "has not been verified")
+    for (const v of [V4, V5]) {
+      sigs.push(await naturre.methods.reviewTree(true, hashArr(randomHash()))
+        .accountsPartial({ validator: v.publicKey, protocolConfig, validatorProfile: P.validatorPda(NAT, v.publicKey), treeRecord: treePda, voteRecord: P.votePda(NAT, treePda, v.publicKey), userStats: P.userStatsPda(NAT, wE.publicKey) })
+        .signers([v]).rpc({ commitment: "confirmed" }))
+    }
+    const preflight = await certificatePreflight(sp(), treeId)
+    expect(preflight.approvals).toHaveLength(2)
+    const asset = Keypair.generate()
+    const recent = await connection.getLatestBlockhash("confirmed")
+    await expectFail(buildMintCertificateTx(sp(), { holder: wB.publicKey, attestor, accountHash: hB, metadataUri: "ipfs://bafycert", preflight, asset, recent }), "Only the registering account")
+    const mint = await buildMintCertificateTx(sp(), { holder: wE.publicKey, attestor, accountHash: hE, metadataUri: "ipfs://bafyservercert", preflight, asset, recent })
+    const sig = await userSend(mint.transaction, wE)
+    sigs.push(sig)
+    certificatePda = mint.certificatePda
+    assetAddress = mint.asset
+    const cert = await naturre.account.certificateRecord.fetch(pk(certificatePda))
+    expect(cert.asset.toBase58()).toBe(assetAddress)
+    expect(await verifyLandedTransaction(connection, sig, { programId: NAT, account: pk(certificatePda), signer: wE.publicKey })).toMatchObject({ ok: true })
+    expect(await verifyLandedTransaction(connection, sig, { programId: NAT, account: pk(certificatePda), signer: wB.publicKey })).toEqual({ ok: false, reason: "wrong_signer" })
+    await expectFail(certificatePreflight(sp(), treeId), "already been issued")
+  })
+
+  it("indexer parses the real transactions into the expected events", async () => {
+    const sink = new MemorySink()
+    const indexer = new NaturreIndexer({
+      connection,
+      sink,
+      commitment: "confirmed",
+      parser: new NaturreLogParser([
+        { program: "naturre_clan", programId: CLAN, idl: clanIdlJson },
+        { program: "naturre", programId: NAT, idl: naturreIdlJson },
+      ]),
+      programs: [{ program: "naturre_clan", programId: CLAN }, { program: "naturre", programId: NAT }],
+    })
+    const stats = await indexer.runOnce()
+    expect(stats.errors).toBe(0)
+    const names = new Set(sink.events.map((e) => e.name))
+    for (const n of ["ClanInitialized", "CategoryInitialized", "MembershipRegistered", "BadgeMinted", "MembershipStatusChanged", "ProtocolInitialized", "ValidatorApproved", "TreeSubmitted", "TreeReviewed", "CertificateMinted", "CertificateStatusChanged"]) {
+      expect(names.has(n), n).toBe(true)
+    }
+    const minted = sink.events.find((e) => e.name === "CertificateMinted" && e.data.certificate === certificatePda)!
+    expect(minted.data.asset).toBe(assetAddress)
+    expect(minted.data.holder).toBe(wE.publicKey.toBase58())
+    expect(minted.data.approvers).toHaveLength(2)
+    // Second pass resumes from checkpoints: nothing new.
+    expect((await indexer.runOnce()).events).toBe(0)
+  })
+
+  it("ownership tracking reads the current Core asset owner from chain", async () => {
+    const sink = new MemorySink()
+    sink.owners.set(assetAddress, "unknown")
+    const changes = await trackOwnership(connection, sink, await connection.getSlot(), "confirmed")
+    expect(changes).toBe(1)
+    expect(sink.owners.get(assetAddress)).toBe(wE.publicKey.toBase58())
+  })
+})

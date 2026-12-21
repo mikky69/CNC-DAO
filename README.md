@@ -133,6 +133,21 @@ npx tsc --noEmit
 npm run build
 ```
 
+### Naturre NFT system (localnet)
+
+See `docs/localnet.md` for setup and the full test matrix. Copy `.env.example` to `.env.local`, fill in local secrets (never commit them), and run `npm run check:env`.
+
+```bash
+npm run test          # frontend, server unit, indexer, e2e (mocked backends)
+npm run test:convex   # Convex functions (convex-test, in-memory)
+npm run test:rust     # program unit tests
+npm run test:anchor   # programs + server builders + indexer on a local validator
+```
+
+Design docs: `docs/clan-identity-nft.md`, `docs/certificate-nft.md`, `docs/auth-and-identity.md`, `docs/metadata.md`, `docs/privacy-location.md`, `docs/indexer-and-convex.md`, `docs/adr.md`, `docs/security-and-risks.md`, `docs/mainnet-prerequisites.md`.
+
+The programs are not deployed to devnet or mainnet. The default cluster is localnet.
+
 ---
 
 ## Deployment

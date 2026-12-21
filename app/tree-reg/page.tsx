@@ -10,7 +10,7 @@ import { Header } from "@/components/Header"
 import { Footer } from "@/components/Footer"
 import { Reveal } from "@/components/Reveal"
 import { IconArrow, IconGPS, IconCheck } from "@/components/Icons"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { resizeImage } from "@/lib/mockAuth"
 import { addUserTree } from "@/lib/registeredTrees"
 import { Camera, Upload, X, CheckCircle2 } from "lucide-react"
@@ -38,6 +38,7 @@ export default function TreeRegPage() {
   const { data: googleSession } = useSession()
   const registerTree = useMutation(api.trees.register)
   const user = useSessionUser()
+  const sessionToken = useSessionToken()
   const [submitted, setSubmitted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState("")
@@ -125,18 +126,19 @@ export default function TreeRegPage() {
                   <IconCheck className="h-7 w-7 text-[#1db954]" />
                 </div>
                 <h2 className="mb-2 font-[family-name:var(--font-syne)] text-2xl font-bold text-foreground">
-                  Tree submitted for verification
+                  Tree saved as a draft
                 </h2>
                 <p className="mx-auto max-w-md text-sm text-muted-foreground">
-                  Your submission has entered the validation queue. Two Nature Heroes
-                  will review your tree in person before it is written on-chain.
+                  Next, add private evidence photos and register the tree on-chain from
+                  Tree Certificates. Two independent Nature Heroes then review it; precise
+                  GPS stays private and only a commitment is recorded on-chain.
                 </p>
                 <div className="mt-8 flex justify-center gap-4">
                   <Link
-                    href="/dashboard/verification"
+                    href="/dashboard/certificates"
                     className="rounded-full bg-[#1db954] px-6 py-3 text-sm font-bold text-black hover:bg-[#1db954]/90"
                   >
-                    View in Queue
+                    Continue to evidence
                   </Link>
                   <button
                     onClick={() => {
@@ -220,20 +222,20 @@ export default function TreeRegPage() {
                         status: "pending",
                       })
 
-                      // Save to Convex backend
-                      try {
-                        await registerTree({
-                          walletAddress,
-                          name: treeName || "Unnamed tree",
-                          species: species || "Unspecified",
-                          location: locStr,
-                          lat,
-                          lng,
-                          imageUrl: treePhoto || undefined,
-                        })
-                      } catch {
-                        // Backend sync completed through hybrid storage
+                      if (!sessionToken) {
+                        setSubmitError("Please sign in before registering a tree")
+                        return
                       }
+                      // Save to Convex backend (private draft; on-chain registration follows)
+                      await registerTree({
+                        sessionToken,
+                        name: treeName || "Unnamed tree",
+                        species: species || "Unspecified",
+                        location: locStr,
+                        lat,
+                        lng,
+                        imageUrl: treePhoto || undefined,
+                      })
 
                       setSubmitted(true)
                     } catch (err) {

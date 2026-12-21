@@ -1,3 +1,5 @@
+> **Status (2026-12): superseded in part.** This specification predates the implementation on branch `feature/naturre-smart-contract`. For the implemented design see `docs/clan-identity-nft.md`, `docs/certificate-nft.md`, `docs/adr.md` and `docs/security-and-risks.md`. Where they differ, those documents describe the code.
+
 # CNC DAO (Naturre) — Smart Contract, Web3 & Full-Stack Architecture Specification
 
 > **Document Status:** Authoritative Single Source of Truth  

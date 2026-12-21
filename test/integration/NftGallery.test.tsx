@@ -61,7 +61,10 @@ describe("NFT Gallery & Proof of Stewardship", () => {
 
     expect(screen.getAllByText("Badagry Coconut Palm #01").length).toBeGreaterThan(0)
     expect(screen.getAllByText("Yola Mango #02").length).toBeGreaterThan(0)
-    expect(screen.getAllByText("Solana SPL").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Metaplex Core").length).toBeGreaterThan(0)
+    // No fabricated token identifiers
+    expect(screen.queryByText(/^CNC.*sol$/)).toBeNull()
+    expect(screen.getAllByText("Not yet minted").length).toBeGreaterThan(0)
     expect(screen.getAllByText("Badagry, Lagos").length).toBeGreaterThan(0)
     expect(screen.getAllByText(/View on Global Registry Map/i).length).toBeGreaterThan(0)
   })

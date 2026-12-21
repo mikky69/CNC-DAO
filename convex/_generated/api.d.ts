@@ -9,11 +9,18 @@
  */
 
 import type * as campaigns from "../campaigns.js";
+import type * as certificates from "../certificates.js";
+import type * as clan from "../clan.js";
+import type * as lib_auth from "../lib/auth.js";
 import type * as messages from "../messages.js";
 import type * as natureHeroes from "../natureHeroes.js";
+import type * as seed from "../seed.js";
+import type * as server from "../server.js";
+import type * as stats from "../stats.js";
 import type * as sync from "../sync.js";
 import type * as trees from "../trees.js";
 import type * as users from "../users.js";
+import type * as wallets from "../wallets.js";
 
 import type {
   ApiFromModules,
@@ -23,11 +30,18 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   campaigns: typeof campaigns;
+  certificates: typeof certificates;
+  clan: typeof clan;
+  "lib/auth": typeof lib_auth;
   messages: typeof messages;
   natureHeroes: typeof natureHeroes;
+  seed: typeof seed;
+  server: typeof server;
+  stats: typeof stats;
   sync: typeof sync;
   trees: typeof trees;
   users: typeof users;
+  wallets: typeof wallets;
 }>;
 
 /**

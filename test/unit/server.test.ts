@@ -1,0 +1,158 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { Keypair } from "@solana/web3.js"
+import bs58 from "bs58"
+import { accountHash, loadAttestor, toHex } from "@/lib/server/identity"
+import { ConfigError, resetServerEnv, serverEnv } from "@/lib/server/env"
+import { DisabledIpfsProvider, PinataProvider, canonicalJson } from "@/lib/server/ipfs"
+import { DisabledImageProvider, OpenAIImageProvider, validateGeneratedImage } from "@/lib/server/imagegen"
+import { ArtworkNotApprovedError, buildPrompt, categoryArt, manifest, pickTraits } from "@/lib/server/artwork"
+import { LEGAL_NOTICE, buildCertificateMetadata, buildClanMetadata, buildTreePublicMetadata } from "@/lib/server/metadata"
+
+const PEPPER = "p".repeat(40)
+
+describe("identity", () => {
+  it("account hash is deterministic, user-specific and pepper-dependent", () => {
+    const a = toHex(accountHash(PEPPER, "user_1"))
+    expect(a).toMatch(/^[0-9a-f]{64}$/)
+    expect(toHex(accountHash(PEPPER, "user_1"))).toBe(a)
+    expect(toHex(accountHash(PEPPER, "user_2"))).not.toBe(a)
+    expect(toHex(accountHash("q".repeat(40), "user_1"))).not.toBe(a)
+    expect(() => accountHash("short", "user_1")).toThrow(ConfigError)
+  })
+
+  it("loads the attestor from base58 or JSON and rejects bad keys", () => {
+    const kp = Keypair.generate()
+    expect(loadAttestor(bs58.encode(kp.secretKey)).publicKey.equals(kp.publicKey)).toBe(true)
+    expect(loadAttestor(JSON.stringify(Array.from(kp.secretKey))).publicKey.equals(kp.publicKey)).toBe(true)
+    expect(() => loadAttestor(null)).toThrow("not configured")
+    expect(() => loadAttestor(bs58.encode(kp.publicKey.toBytes()))).toThrow("64-byte")
+  })
+})
+
+describe("env validation", () => {
+  const saved = { ...process.env }
+  afterEach(() => {
+    process.env = { ...saved }
+    resetServerEnv()
+  })
+  const base = () => {
+    process.env.NEXT_PUBLIC_CONVEX_URL = "https://example.convex.cloud"
+    process.env.NATURRE_SERVER_SECRET = "s".repeat(40)
+    process.env.ACCOUNT_HASH_PEPPER = PEPPER
+  }
+
+  it("defaults to localnet and disables unconfigured providers", () => {
+    base()
+    delete process.env.NEXT_PUBLIC_SOLANA_CLUSTER
+    delete process.env.PINATA_JWT
+    delete process.env.OPENAI_API_KEY
+    const env = serverEnv()
+    expect(env.cluster).toBe("localnet")
+    expect(env.rpcUrl).toBe("http://127.0.0.1:8899")
+    expect(env.ipfs.provider).toBe("disabled")
+    expect(env.imageGen.provider).toBe("disabled")
+    expect(env.clanArtReviewRequired).toBe(true)
+  })
+
+  it("fails closed on missing secrets and refuses mainnet without explicit opt-in", () => {
+    base()
+    delete process.env.NATURRE_SERVER_SECRET
+    expect(() => serverEnv()).toThrow("NATURRE_SERVER_SECRET")
+    resetServerEnv()
+    base()
+    process.env.NEXT_PUBLIC_SOLANA_CLUSTER = "mainnet-beta"
+    expect(() => serverEnv()).toThrow("NATURRE_ALLOW_MAINNET")
+  })
+})
+
+describe("providers", () => {
+  it("disabled providers refuse instead of faking results", async () => {
+    await expect(new DisabledIpfsProvider().uploadJson({}, "x")).rejects.toThrow("IPFS is not configured")
+    await expect(new DisabledImageProvider().generate({ prompt: "x", references: [], size: "1024x1024" })).rejects.toThrow("not configured")
+  })
+
+  it("Pinata adapter pins with a bearer JWT and validates the returned CID", async () => {
+    const cid = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku"
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ IpfsHash: cid }), { status: 200 }))
+    const res = await new PinataProvider("jwt-token", "https://gw.example", fetchImpl as any).uploadJson({ b: 1, a: 2 }, "meta")
+    expect(res.uri).toBe(`ipfs://${cid}`)
+    const [url, init] = fetchImpl.mock.calls[0] as any
+    expect(url).toContain("pinFileToIPFS")
+    expect(init.headers.Authorization).toBe("Bearer jwt-token")
+    const bad = vi.fn(async () => new Response(JSON.stringify({ IpfsHash: "not-a-cid" }), { status: 200 }))
+    await expect(new PinataProvider("j", "g", bad as any).uploadJson({}, "m")).rejects.toThrow("invalid CID")
+  })
+
+  it("canonical JSON is key-order independent", () => {
+    expect(canonicalJson({ b: 1, a: { d: 1, c: 2 } })).toBe(canonicalJson({ a: { c: 2, d: 1 }, b: 1 }))
+  })
+
+  it("OpenAI adapter requires references and surfaces provider errors", async () => {
+    const p = new OpenAIImageProvider("k", "gpt-image-1", vi.fn(async () => new Response("quota", { status: 429 })) as any)
+    await expect(p.generate({ prompt: "x", references: [], size: "1024x1024" })).rejects.toThrow("reference")
+    await expect(p.generate({ prompt: "x", references: [{ bytes: new Uint8Array([1]), fileName: "a.png", contentType: "image/png" }], size: "1024x1024" })).rejects.toThrow("429")
+  })
+
+  it("validates generated PNG output", () => {
+    const png = new Uint8Array(64)
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    new DataView(png.buffer).setUint32(16, 1024)
+    new DataView(png.buffer).setUint32(20, 1024)
+    expect(validateGeneratedImage(png)).toEqual({ width: 1024, height: 1024 })
+    expect(() => validateGeneratedImage(new Uint8Array(64))).toThrow("not a PNG")
+  })
+})
+
+describe("artwork governance", () => {
+  it("refuses generation for Terra and Sylva until the owner approves template assignment", () => {
+    expect(() => categoryArt(1)).toThrow(ArtworkNotApprovedError)
+    expect(() => categoryArt(2)).toThrow(ArtworkNotApprovedError)
+    expect(() => categoryArt(99)).toThrow(ArtworkNotApprovedError)
+  })
+
+  it("does not treat Solara as a Clan Identity category", () => {
+    expect(Object.values(manifest.categories).map((c) => c.name)).not.toContain("Solara")
+  })
+
+  it("builds deterministic traits and a prompt once a category is approved", () => {
+    const approved = { ...manifest.categories["1"], assignmentStatus: "approved" as const, approvedBy: "owner", approvedAt: "2026-12-21", templates: [{ file: "x.png", sha256: "0".repeat(64), contentType: "image/png" }] }
+    const m = { ...manifest, categories: { "1": approved } }
+    const art = categoryArt(1, m)
+    const traits = pickTraits(new Uint8Array([0, 1, 2]))
+    expect(pickTraits(new Uint8Array([0, 1, 2]))).toEqual(traits)
+    expect(buildPrompt(art, traits)).toContain("Terra")
+  })
+})
+
+describe("metadata", () => {
+  it("clan metadata is non-transferable with provenance", () => {
+    const m = buildClanMetadata({
+      categoryId: 1, categoryName: "Terra", symbol: "TERRA", guardianTitle: "Terra Guardian", imageCid: "bafyimg", imageSha256: "ab",
+      traits: { pose: "standing watch" }, provenance: { jobId: "j", provider: "openai", model: "gpt-image-1", templateSha256: ["t"], generatedAt: "now" },
+    })
+    expect(m.attributes).toContainEqual({ trait_type: "Transferability", value: "Non-transferable" })
+    expect(m.properties.naturre.provenance.provider).toBe("openai")
+  })
+
+  it("tree public metadata carries no precise GPS or personal data", () => {
+    const m = buildTreePublicMetadata({
+      treeIdHex: "aa", name: "Neem", species: "Neem", region: "Lagos", coarseLat: 6.5, coarseLng: 3.4, plantingDate: null,
+      community: null, projectType: 1, evidenceHashHex: "bb", locationCommitmentHex: "cc",
+    })
+    const s = JSON.stringify(m)
+    expect(s).not.toMatch(/email|phone|salt/i)
+    expect(m.location.precision).toBe("0.1deg")
+  })
+
+  it("certificate metadata includes the certificate ID and the legal notice, no benefit claims", () => {
+    const m = buildCertificateMetadata({
+      certificateId: "NTR-CERT-000007", certificateNumber: 7, treeIdHex: "aa", treePda: "T", species: "Neem", region: "Lagos",
+      plantingDate: "2026-01-01", verifiedAt: "2026-02-01", approvals: 2, treeMetadataCid: "bafytree", imageUri: null,
+    })
+    expect(m.name).toBe("Naturre Tree Certificate #000007")
+    expect(m.attributes).toContainEqual({ trait_type: "Certificate ID", value: "NTR-CERT-000007" })
+    expect(m.properties.naturre.legalNotice).toBe(LEGAL_NOTICE)
+    expect(LEGAL_NOTICE).toMatch(/does not by itself confer carbon credits/)
+  })
+})

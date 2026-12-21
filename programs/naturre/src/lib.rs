@@ -1,3 +1,5 @@
+//! Naturre Tree Certificate program: global tree registry, two-Nature-Hero verification,
+//! transferable Metaplex Core certificates with lifecycle status history, and milestone badges.
 use anchor_lang::prelude::*;
 
 pub mod constants;
@@ -8,6 +10,7 @@ pub mod metaplex;
 pub mod state;
 
 use instructions::*;
+use state::*;
 
 declare_id!("E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp");
 
@@ -15,98 +18,58 @@ declare_id!("E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp");
 pub mod naturre {
     use super::*;
 
-    /// Initialize the global protocol configuration and admin authority
-    pub fn initialize_protocol(
-        ctx: Context<InitializeProtocol>,
-        required_approvals: Option<u8>,
-        protocol_fee_lamports: u64,
-        fee_treasury: Option<Pubkey>,
-    ) -> Result<()> {
-        instructions::handle_initialize_protocol(
-            ctx,
-            required_approvals,
-            protocol_fee_lamports,
-            fee_treasury,
-        )
+    pub fn initialize_protocol(ctx: Context<InitializeProtocol>, params: InitializeProtocolParams) -> Result<()> {
+        handle_initialize_protocol(ctx, params)
     }
-
-    /// Emergency pause circuit breaker toggling
+    pub fn propose_super_admin(ctx: Context<SuperAdminOnly>, proposed: Pubkey) -> Result<()> {
+        handle_propose_super_admin(ctx, proposed)
+    }
+    pub fn accept_super_admin(ctx: Context<AcceptSuperAdmin>) -> Result<()> {
+        handle_accept_super_admin(ctx)
+    }
+    pub fn set_role(ctx: Context<SuperAdminOnly>, role: Role, new_authority: Pubkey) -> Result<()> {
+        handle_set_role(ctx, role, new_authority)
+    }
+    pub fn set_verification_policy(ctx: Context<SuperAdminOnly>, required_approvals: u8, require_clan_membership: bool) -> Result<()> {
+        handle_set_verification_policy(ctx, required_approvals, require_clan_membership)
+    }
+    pub fn set_certificate_fee_mode(ctx: Context<SetCertificateFeeMode>, mode: u8) -> Result<()> {
+        handle_set_certificate_fee_mode(ctx, mode)
+    }
     pub fn update_pause(ctx: Context<UpdatePause>, is_paused: bool) -> Result<()> {
-        instructions::handle_update_pause(ctx, is_paused)
+        handle_update_pause(ctx, is_paused)
     }
-
-    /// Admin approves and activates a Nature Hero validator, optionally issuing soulbound badge
-    pub fn approve_validator(
-        ctx: Context<ApproveValidator>,
-        badge_name: Option<String>,
-        badge_uri: Option<String>,
-    ) -> Result<()> {
-        instructions::handle_approve_validator(ctx, badge_name, badge_uri)
+    pub fn initialize_tree_collection(ctx: Context<InitializeCollection>, name: String, uri: String) -> Result<()> {
+        handle_initialize_tree_collection(ctx, name, uri)
     }
-
-    /// Admin revokes a Nature Hero validator and burns their credential badge
+    pub fn initialize_milestone_collection(ctx: Context<InitializeCollection>, name: String, uri: String) -> Result<()> {
+        handle_initialize_milestone_collection(ctx, name, uri)
+    }
+    pub fn approve_validator(ctx: Context<ApproveValidator>, account_hash: [u8; 32], badge_name: Option<String>, badge_uri: Option<String>) -> Result<()> {
+        handle_approve_validator(ctx, account_hash, badge_name, badge_uri)
+    }
     pub fn revoke_validator(ctx: Context<RevokeValidator>) -> Result<()> {
-        instructions::handle_revoke_validator(ctx)
+        handle_revoke_validator(ctx)
     }
-
-    /// Planter registers a new tree submission
-    pub fn submit_tree(
-        ctx: Context<SubmitTree>,
-        tree_id_bytes: [u8; 32],
-        latitude: i64,
-        longitude: i64,
-        project_type: u8,
-        metadata_cid: String,
-    ) -> Result<()> {
-        instructions::handle_submit_tree(
-            ctx,
-            tree_id_bytes,
-            latitude,
-            longitude,
-            project_type,
-            metadata_cid,
-        )
+    pub fn submit_tree(ctx: Context<SubmitTree>, args: SubmitTreeArgs) -> Result<()> {
+        handle_submit_tree(ctx, args)
     }
-
-    /// Approved Nature Hero validator casts an approval or rejection review vote
-    pub fn review_tree(ctx: Context<ReviewTree>, approve: bool) -> Result<()> {
-        instructions::handle_review_tree(ctx, approve)
+    pub fn review_tree(ctx: Context<ReviewTree>, approve: bool, field_evidence_hash: [u8; 32]) -> Result<()> {
+        handle_review_tree(ctx, approve, field_evidence_hash)
     }
-
-    /// Admin initializes the official Naturre Tree Collection on Metaplex Core
-    pub fn initialize_tree_collection(
-        ctx: Context<InitializeTreeCollection>,
-        name: String,
-        uri: String,
-    ) -> Result<()> {
-        instructions::handle_initialize_tree_collection(ctx, name, uri)
+    pub fn mint_certificate(ctx: Context<MintCertificate>, args: MintCertificateArgs) -> Result<()> {
+        handle_mint_certificate(ctx, args)
     }
-
-    /// Planter mints a transferable Metaplex Core digital asset for a verified tree
-    pub fn mint_tree_nft(
-        ctx: Context<MintTreeNft>,
-        name: String,
-        uri: String,
-    ) -> Result<()> {
-        instructions::handle_mint_tree_nft(ctx, name, uri)
+    pub fn update_certificate_status(ctx: Context<UpdateCertificateStatus>, to: CertificateStatus, reason_code: u16, case_ref: [u8; 32]) -> Result<()> {
+        handle_update_certificate_status(ctx, to, reason_code, case_ref)
     }
-
-    /// Admin initializes the official Naturre Milestone Badge Collection on Metaplex Core
-    pub fn initialize_milestone_collection(
-        ctx: Context<InitializeMilestoneCollection>,
-        name: String,
-        uri: String,
-    ) -> Result<()> {
-        instructions::handle_initialize_milestone_collection(ctx, name, uri)
+    pub fn revoke_certificate(ctx: Context<UpdateCertificateStatus>, reason_code: u16, case_ref: [u8; 32]) -> Result<()> {
+        handle_revoke_certificate(ctx, reason_code, case_ref)
     }
-
-    /// User claims an earned transferable Metaplex Core milestone badge (First Root, Grove Builder, Forest Guardian)
-    pub fn claim_milestone_badge(
-        ctx: Context<ClaimMilestoneBadge>,
-        tier: u8,
-        name: Option<String>,
-        uri: Option<String>,
-    ) -> Result<()> {
-        instructions::handle_claim_milestone_badge(ctx, tier, name, uri)
+    pub fn restore_certificate(ctx: Context<UpdateCertificateStatus>, reason_code: u16, case_ref: [u8; 32]) -> Result<()> {
+        handle_restore_certificate(ctx, reason_code, case_ref)
+    }
+    pub fn claim_milestone_badge(ctx: Context<ClaimMilestoneBadge>, tier: u8) -> Result<()> {
+        handle_claim_milestone_badge(ctx, tier)
     }
 }

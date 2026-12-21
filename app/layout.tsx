@@ -4,6 +4,8 @@ import { SessionProvider } from "@/components/SessionProvider"
 import { ConvexClientProvider } from "@/providers/ConvexProvider"
 import { AutoLogout } from "@/components/AutoLogout"
 import { ThemeProvider } from "@/components/ThemeProvider"
+import { SolanaProvider } from "@/providers/SolanaProvider"
+import { GoogleSessionBridge } from "@/components/GoogleSessionBridge"
 
 // DM Sans is the real primary heading font on the source site (hero H1, all
 // section H2s, feature card titles). Syne is reserved for a handful of large
@@ -31,8 +33,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeProvider>
           <ConvexClientProvider>
               <SessionProvider>
-                <AutoLogout />
-                {children}
+                <SolanaProvider>
+                  <GoogleSessionBridge />
+                  <AutoLogout />
+                  {children}
+                </SolanaProvider>
               </SessionProvider>
           </ConvexClientProvider>
         </ThemeProvider>

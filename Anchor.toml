@@ -5,30 +5,46 @@ anchor_version = "0.30.1"
 resolution = true
 skip-lint = false
 
+# Program ids come from target/deploy/*-keypair.json (gitignored).
+# Fresh checkout: run scripts/localnet/setup-keys.sh (anchor keys sync).
 [programs.localnet]
 naturre = "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp"
-
-[programs.devnet]
-naturre = "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp"
+naturre_clan = "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ"
 
 [registry]
 url = "https://api.apr.dev"
 
+# Localnet only. Devnet/mainnet deployment is a separate, explicitly approved phase.
 [provider]
 cluster = "Localnet"
 wallet = "~/.config/solana/id.json"
 
 [test]
 startup_wait = 20000
+# Deploy workspace programs as upgradeable (provider wallet = upgrade authority), as on devnet.
+upgradeable = true
 
-[test.validator]
-url = "https://api.devnet.solana.com"
-
-[[test.validator.clone]]
+# Metaplex Core loaded from a local dump (scripts/localnet/fetch-programs.sh) so tests run offline.
+[[test.genesis]]
 address = "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d"
+program = "tests/fixtures/programs/mpl_core.so"
 
-[[test.validator.clone]]
-address = "9ZC25KLUrfgSoFVgjE1rrydZBbZns58UXi8A8ZhTdGfr"
+# Synthetic Pyth PriceUpdateV2 fixtures (scripts/localnet/gen-pyth-fixtures.mjs).
+[[test.validator.account]]
+address = "9HncBa4pXcKi9UtAxnEcNDssBLe5FtPnesk92gPngSue"
+filename = "tests/fixtures/accounts/pyth-fresh.json"
+
+[[test.validator.account]]
+address = "8bXy2pVm97bovcuFWzd4544y3yMrr2V5xiXGdQkUJzof"
+filename = "tests/fixtures/accounts/pyth-stale.json"
+
+[[test.validator.account]]
+address = "AoD8iFZwprQCM81MMHQ4W1hEh3u3NQX1VNaYiWgp5P2f"
+filename = "tests/fixtures/accounts/pyth-partial.json"
+
+[[test.validator.account]]
+address = "6E3izDSZCTjEy6G4FFHqH67j9nJzAGMbFchfbRVmWZzX"
+filename = "tests/fixtures/accounts/pyth-wide-conf.json"
 
 [scripts]
 test = "npx vitest run --config vitest.anchor.config.ts"

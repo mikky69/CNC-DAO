@@ -8,8 +8,9 @@ import { api } from "@/convex/_generated/api"
 import { Header } from "@/components/Header"
 import { Footer } from "@/components/Footer"
 import { Reveal } from "@/components/Reveal"
-import { setMockUser } from "@/lib/mockAuth"
-import type { MockUser } from "@/lib/mockAuth"
+import { setSession } from "@/lib/mockAuth"
+import { WalletMultiButton } from "@solana/wallet-adapter-react-ui"
+import { WalletRedirect } from "@/components/WalletRedirect"
 import { Eye, EyeOff, AlertCircle, CheckCircle } from "lucide-react"
 
 export default function AuthPage() {
@@ -49,14 +50,11 @@ export default function AuthPage() {
             })
           : await loginMutation({ email, password })
 
-      const user: MockUser = {
-        userId: result._id,
-        walletAddress: `email:${result.email}`,
-        role: "user",
-        displayName: result.name ?? undefined,
-        joinedAt: result.joinedAt,
+      if ("error" in result) {
+        setError(result.error)
+        return
       }
-      setMockUser(user)
+      setSession(result.sessionToken, result.user)
       setSuccess(
         mode === "login"
           ? "Login successful! Redirecting to dashboard..."
@@ -166,9 +164,9 @@ export default function AuthPage() {
                         type={showPassword ? "text" : "password"}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder={mode === "register" ? "At least 6 characters" : "Your password"}
+                        placeholder={mode === "register" ? "At least 8 characters" : "Your password"}
                         required
-                        minLength={6}
+                        minLength={8}
                         className="w-full rounded-xl border border-border bg-input px-4 py-3 pr-11 text-sm text-foreground placeholder-muted-foreground outline-none transition-colors focus:border-[#1db954]/60"
                       />
                       <button
@@ -208,6 +206,16 @@ export default function AuthPage() {
                         : "Create Account"}
                   </button>
                 </form>
+
+                <div className="mt-6 border-t border-border pt-6 text-center">
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    Or sign in with a Solana wallet. You will sign a one-time message; no transaction or fee.
+                  </p>
+                  <div className="flex justify-center">
+                    <WalletMultiButton />
+                  </div>
+                  <WalletRedirect />
+                </div>
 
                 <div className="flex items-center justify-center gap-1 text-sm text-muted-foreground">
                   <span>

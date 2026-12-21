@@ -3,15 +3,28 @@
 import { useEffect, useState } from "react"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { Doc } from "@/convex/_generated/dataModel"
+import { useSessionToken } from "@/lib/useAuth"
 import {
-  getAllTrees,
   getUserTrees,
-  isSeedTree,
   type RegisteredTree,
 } from "@/lib/registeredTrees"
 
-function toRegisteredTree(t: Doc<"trees">): RegisteredTree {
+type TreeRow = {
+  _id: string
+  name: string
+  species: string
+  location: string
+  lat: number
+  lng: number
+  imageUrl?: string
+  status: RegisteredTree["status"]
+  onChainPda?: string
+  nftAssetAddress?: string
+  certificateId?: string
+  certificateStatus?: string
+}
+
+function toRegisteredTree(t: TreeRow): RegisteredTree {
   return {
     id: t._id,
     name: t.name,
@@ -21,12 +34,11 @@ function toRegisteredTree(t: Doc<"trees">): RegisteredTree {
     lng: t.lng,
     imageUrl: t.imageUrl,
     status: t.status,
+    onChainPda: t.onChainPda,
+    nftAssetAddress: t.nftAssetAddress,
+    certificateId: t.certificateId,
+    certificateStatus: t.certificateStatus,
   }
-}
-
-function normalizeAddress(addr?: string | null): string {
-  if (!addr) return ""
-  return addr.toLowerCase().replace(/^(google:|email:)/, "").trim()
 }
 
 /**
@@ -51,11 +63,13 @@ export function useAllTrees(): RegisteredTree[] {
 }
 
 /**
- * The signed-in user's own trees. Reads the Convex `trees` table by wallet
- * address, with normalized identity matching.
+ * The signed-in user's own trees, resolved server-side from the session
+ * (precise coordinates are only returned to the owner). The wallet argument
+ * is kept for call-site compatibility and is not used for identity.
  */
-export function useMyTrees(walletAddress?: string | null): RegisteredTree[] {
-  const allDbTrees = useQuery(api.trees.listAll)
+export function useMyTrees(_walletAddress?: string | null): RegisteredTree[] {
+  const sessionToken = useSessionToken()
+  const mine = useQuery(api.trees.listMine, sessionToken ? { sessionToken } : "skip")
   const [localTrees, setLocalTrees] = useState<RegisteredTree[]>(() => getUserTrees())
 
   useEffect(() => {
@@ -65,19 +79,7 @@ export function useMyTrees(walletAddress?: string | null): RegisteredTree[] {
     return () => window.removeEventListener("trees:change", refresh)
   }, [])
 
-  const normalizedUser = normalizeAddress(walletAddress)
-
-  if (allDbTrees !== undefined) {
-    if (!walletAddress && !normalizedUser) return []
-    return allDbTrees.filter((t) => {
-      const tNorm = normalizeAddress(t.walletAddress)
-      return (
-        t.walletAddress === walletAddress ||
-        (normalizedUser.length > 0 && tNorm === normalizedUser) ||
-        (normalizedUser.length > 0 && (tNorm.includes(normalizedUser) || normalizedUser.includes(tNorm)))
-      )
-    }).map(toRegisteredTree)
-  }
-
+  if (!sessionToken) return []
+  if (mine !== undefined) return mine.map(toRegisteredTree)
   return localTrees
 }

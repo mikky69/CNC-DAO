@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useSession, signOut } from "next-auth/react"
@@ -8,7 +8,7 @@ import { useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { useSessionUser } from "@/lib/useAuth"
 import {
-  setMockUser,
+  getSessionToken,
   disconnectMockWallet,
   roleLabels,
   type UserRole,
@@ -67,6 +67,25 @@ const groups: { label: string; items: NavItem[] }[] = [
         ),
       },
       {
+        href: "/dashboard/clan",
+        label: "Clan Identity",
+        icon: (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
+            <path d="M12 2l3 6 6 .9-4.5 4.3 1 6.3L12 16.6 6.5 19.5l1-6.3L3 8.9 9 8z" />
+          </svg>
+        ),
+      },
+      {
+        href: "/dashboard/certificates",
+        label: "Tree Certificates",
+        icon: (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
+            <rect x="3" y="4" width="18" height="14" rx="2" />
+            <path d="M7 9h10M7 13h6M15 18v3l2-1 2 1v-3" />
+          </svg>
+        ),
+      },
+      {
         href: "/dashboard/map",
         label: "Global Map & Registry",
         icon: (
@@ -85,7 +104,7 @@ const groups: { label: string; items: NavItem[] }[] = [
       {
         href: "/dashboard/verification",
         label: "Tree Verification",
-        roles: ["nature_hero", "admin"],
+        roles: ["nature_hero", "admin", "super_admin"],
         icon: (
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
             <path d="M12 3l7 3v6c0 4.5-3 8.5-7 9-4-.5-7-4.5-7-9V6l7-3Z" />
@@ -96,7 +115,7 @@ const groups: { label: string; items: NavItem[] }[] = [
       {
         href: "/dashboard/hero-verification",
         label: "Hero Verification",
-        roles: ["admin"],
+        roles: ["admin", "super_admin"],
         icon: (
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
             <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -108,7 +127,7 @@ const groups: { label: string; items: NavItem[] }[] = [
       {
         href: "/dashboard/users",
         label: "User Management",
-        roles: ["admin"],
+        roles: ["admin", "super_admin"],
         icon: (
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
             <circle cx="9" cy="8" r="3.5" />
@@ -118,9 +137,20 @@ const groups: { label: string; items: NavItem[] }[] = [
         ),
       },
       {
+        href: "/dashboard/admin",
+        label: "Clan & Certificate Admin",
+        roles: ["admin", "super_admin"],
+        icon: (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
+            <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+          </svg>
+        ),
+      },
+      {
         href: "/dashboard/messages",
         label: "Contact Inquiries",
-        roles: ["admin"],
+        roles: ["admin", "super_admin"],
         icon: (
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
             <rect width="20" height="16" x="2" y="4" rx="2" />
@@ -157,8 +187,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const pathname = usePathname()
   const router = useRouter()
-  const connectWallet = useMutation(api.users.connectWallet)
-  const linkingRef = useRef(false)
+  const logout = useMutation(api.users.logout)
 
   // Auto-logout: only redirect home if we are certain the user is unauthenticated
   // and NextAuth has finished checking its session.
@@ -169,41 +198,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     }
   }, [user, googleSession, googleStatus, router])
 
-  // Google sign-ins: create a Convex user lazily so Convex-backed features
-  // work for them too, then mirror it into the localStorage session cache.
-  useEffect(() => {
-    if (!googleSession?.user) return
-    const walletAddress = `google:${googleSession.user.email ?? "user"}`
-    if (user?.userId && !user.userId.startsWith("google-") && user.walletAddress === walletAddress) return
-    if (linkingRef.current) return
-    linkingRef.current = true
-    connectWallet({ walletAddress })
-      .then((convexUser) => {
-        setMockUser({
-          userId: convexUser._id,
-          walletAddress,
-          role: convexUser.role as UserRole,
-          displayName: convexUser.displayName ?? convexUser.name ?? googleSession.user?.name ?? undefined,
-          bio: convexUser.bio ?? undefined,
-          avatar: convexUser.avatar ?? googleSession.user?.image ?? undefined,
-          joinedAt: convexUser.joinedAt,
-        })
-      })
-      .catch(() => {
-        // Fallback: save local session so user remains authenticated
-        setMockUser({
-          userId: `google-${googleSession.user?.email ?? "user"}`,
-          walletAddress,
-          role: "user",
-          displayName: googleSession.user?.name ?? undefined,
-          avatar: googleSession.user?.image ?? undefined,
-          joinedAt: new Date().toISOString(),
-        })
-      })
-      .finally(() => {
-        linkingRef.current = false
-      })
-  }, [user, googleSession, connectWallet])
+  // Google sign-ins are exchanged for a Convex session by <GoogleSessionBridge />
+  // (server-verified email); nothing is created from client-supplied data.
 
   if (googleStatus === "loading" || (!user && googleSession?.user)) {
     return (
@@ -218,12 +214,18 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   if (user === undefined || user === null) return null
 
-  const walletConnected = Boolean(
-    user && !user.walletAddress.startsWith("google:") && !user.walletAddress.startsWith("email:"),
-  )
+  // A wallet counts as connected only once its ownership is verified (walletLinks).
+  const walletConnected = Boolean(user?.walletAddress)
+
+  function revoke() {
+    const token = getSessionToken()
+    if (token) logout({ sessionToken: token }).catch(() => {})
+  }
 
   function handleLogout() {
+    revoke()
     if (googleSession) {
+      disconnectMockWallet()
       signOut({ callbackUrl: "/" })
       return
     }
@@ -232,6 +234,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }
 
   function handleDisconnectWallet() {
+    revoke()
     disconnectMockWallet()
     router.replace("/")
   }

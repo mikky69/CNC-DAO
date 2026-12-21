@@ -1,44 +1,28 @@
-import { describe, it, expect, beforeEach } from "vitest"
-import {
-  connectMockWallet,
-  setRole,
-  submitNatureHeroApplication,
-  getMockUser,
-} from "@/lib/mockAuth"
+import { describe, it, expect } from "vitest"
 import { getBadges } from "@/lib/badges"
+import type { MockUser } from "@/lib/mockAuth"
 
-describe("E2E Simulation: User Onboarding -> Hero Application -> Admin Role Promotion", () => {
-  beforeEach(() => {
-    localStorage.clear()
-  })
+/**
+ * Badge progression across roles. Role changes themselves are server-side
+ * (RBAC + audit) and are exercised against the real Convex functions in
+ * test/convex/auth.test.ts ("hero applications", "admins manage roles").
+ */
+describe("E2E Simulation: role progression -> badges", () => {
+  const base: MockUser = { userId: "u", walletAddress: "SolanaPlanter777", role: "user", joinedAt: new Date().toISOString() }
 
-  it("progresses user roles from standard user -> applicant -> Nature Hero -> Admin with correct permission bounds", () => {
-    // 1. Initial user connection
-    const user = connectMockWallet("SolanaPlanter777")
-    expect(user.role).toBe("user")
-    let badges = getBadges(user, [])
+  it("awards Nature Hero and Admin badges only for those server-assigned roles", () => {
+    let badges = getBadges(base, [])
     expect(badges.find((b) => b.id === "nature-hero")?.earned).toBe(false)
     expect(badges.find((b) => b.id === "admin")?.earned).toBe(false)
 
-    // 2. User submits Nature Hero application
-    submitNatureHeroApplication()
-    let current = getMockUser()
-    expect(current?.role).toBe("nature_hero_pending")
+    badges = getBadges({ ...base, role: "nature_hero_pending" }, [])
+    expect(badges.find((b) => b.id === "nature-hero")?.earned).toBe(false)
 
-    // 3. Admin verifies and approves Nature Hero
-    setRole("nature_hero")
-    current = getMockUser()
-    expect(current?.role).toBe("nature_hero")
-    badges = getBadges(current!, [])
+    badges = getBadges({ ...base, role: "nature_hero" }, [])
     expect(badges.find((b) => b.id === "nature-hero")?.earned).toBe(true)
     expect(badges.find((b) => b.id === "admin")?.earned).toBe(false)
 
-    // 4. Admin promotes user to Platform Administrator
-    setRole("admin")
-    current = getMockUser()
-    expect(current?.role).toBe("admin")
-    badges = getBadges(current!, [])
-    expect(badges.find((b) => b.id === "nature-hero")?.earned).toBe(true)
+    badges = getBadges({ ...base, role: "admin" }, [])
     expect(badges.find((b) => b.id === "admin")?.earned).toBe(true)
   })
 })

@@ -5,14 +5,16 @@ import Link from "next/link"
 import { useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { setMockUser, resizeImage, roleLabels, type MockUser } from "@/lib/mockAuth"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { useMyTrees } from "@/lib/useTrees"
 import { getBadges } from "@/lib/badges"
 import { BadgeIcon } from "@/components/Icons"
+import { WalletLinkCard } from "@/components/WalletLinkCard"
 import { Camera, Check, User, Sparkles, Award, Shield } from "lucide-react"
 
 export default function ProfilePage() {
   const user = useSessionUser()
+  const sessionToken = useSessionToken()
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -48,7 +50,7 @@ export default function ProfilePage() {
     setUploading(true)
     try {
       const dataUrl = await resizeImage(file)
-      const updated = await updateProfile({ userId: currentUser.userId as any, avatar: dataUrl })
+      const updated = await updateProfile({ sessionToken: sessionToken!, avatar: dataUrl })
       applyUser(updated)
     } finally {
       setUploading(false)
@@ -60,7 +62,7 @@ export default function ProfilePage() {
     setSaving(true)
     try {
       const updated = await updateProfile({
-        userId: currentUser.userId as any,
+        sessionToken: sessionToken!,
         displayName: nameDraft,
         bio: bioDraft,
       })
@@ -73,6 +75,7 @@ export default function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
+      <WalletLinkCard />
       {/* Header */}
       <div>
         <h1 className="font-[family-name:var(--font-syne)] text-2xl font-bold text-foreground">

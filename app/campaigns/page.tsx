@@ -8,15 +8,16 @@ import { Header } from "@/components/Header"
 import { Footer } from "@/components/Footer"
 import { Reveal } from "@/components/Reveal"
 import { IconArrow } from "@/components/Icons"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { getCampaignImage } from "@/lib/campaignImages"
 import { Sparkles, Users, Check, MapPin, Edit2, Trash2, ArrowRight } from "lucide-react"
 
 export default function CampaignsPage() {
   const user = useSessionUser()
+  const sessionToken = useSessionToken()
   const campaigns = useQuery(api.campaigns.list) ?? []
-  const isNatureHero = user?.role === "nature_hero" || user?.role === "admin"
-  const isAdmin = user?.role === "admin"
+  const isNatureHero = user?.role === "nature_hero" || (user?.role === "admin" || user?.role === "super_admin")
+  const isAdmin = (user?.role === "admin" || user?.role === "super_admin")
 
   const joinMutation = useMutation(api.campaigns.join)
   const removeMutation = useMutation(api.campaigns.remove)
@@ -27,7 +28,7 @@ export default function CampaignsPage() {
   async function handleJoin(campaignId: string) {
     setJoiningId(campaignId)
     try {
-      await joinMutation({ campaignId: campaignId as any })
+      await joinMutation({ sessionToken: sessionToken!, campaignId: campaignId as any })
       setJoinedMap((prev) => ({ ...prev, [campaignId]: true }))
     } catch (err) {
       console.error("Failed to join campaign", err)
@@ -41,7 +42,7 @@ export default function CampaignsPage() {
     if (!confirm("Are you sure you want to delete this campaign?")) return
     try {
       await removeMutation({
-        adminId: user.userId as any,
+        sessionToken: sessionToken!,
         campaignId: campaignId as any,
       })
     } catch (err) {

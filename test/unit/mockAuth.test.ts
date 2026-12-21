@@ -1,74 +1,55 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
-import {
-  getMockUser,
-  setMockUser,
-  connectMockWallet,
-  setDisplayName,
-  setBio,
-  setRole,
-  disconnectMockWallet,
-  type MockUser,
-} from "@/lib/mockAuth"
+import * as session from "@/lib/mockAuth"
+import { clearSession, getMockUser, getSessionToken, setMockUser, setSession, type MockUser } from "@/lib/mockAuth"
 
-describe("Mock Auth & Session State (Unit Tests)", () => {
+const TOKEN = "c".repeat(64)
+const serverUser = {
+  _id: "u-1", walletAddress: "Wallet111", role: "user" as const, displayName: "Alice", bio: null, avatar: null, joinedAt: new Date().toISOString(),
+}
+
+describe("Client session storage (Unit Tests)", () => {
   beforeEach(() => {
     localStorage.clear()
   })
 
-  it("returns null when no mock user is stored", () => {
+  it("returns null when nothing is stored", () => {
     expect(getMockUser()).toBeNull()
+    expect(getSessionToken()).toBeNull()
   })
 
-  it("stores and retrieves mock user with event dispatching", () => {
-    const changeListener = vi.fn()
-    window.addEventListener("mockuser:change", changeListener)
-
-    const user: MockUser = {
-      userId: "u-1",
-      walletAddress: "8x9A...123",
-      role: "user",
-      displayName: "Alice",
-      joinedAt: new Date().toISOString(),
-    }
-
-    setMockUser(user)
-    expect(getMockUser()).toEqual(user)
-    expect(changeListener).toHaveBeenCalled()
-
-    window.removeEventListener("mockuser:change", changeListener)
+  it("stores the server-issued token and a display cache, emitting a change event", () => {
+    const listener = vi.fn()
+    window.addEventListener("mockuser:change", listener)
+    setSession(TOKEN, serverUser)
+    expect(getSessionToken()).toBe(TOKEN)
+    expect(getMockUser()).toMatchObject({ userId: "u-1", walletAddress: "Wallet111", role: "user", displayName: "Alice" })
+    expect(listener).toHaveBeenCalled()
+    window.removeEventListener("mockuser:change", listener)
   })
 
-  it("creates a mock wallet connection if none exists", () => {
-    const user = connectMockWallet("SolanaWallet123", "user_100")
-    expect(user.walletAddress).toBe("SolanaWallet123")
-    expect(user.userId).toBe("user_100")
-    expect(user.role).toBe("user")
+  it("ignores malformed tokens placed in storage", () => {
+    localStorage.setItem("naturre_session_token", "not-a-token")
+    expect(getSessionToken()).toBeNull()
   })
 
-  it("updates display name, bio, and role independently", () => {
-    connectMockWallet("SolanaWallet123")
-
-    setDisplayName("PlantMaster")
-    expect(getMockUser()?.displayName).toBe("PlantMaster")
-
-    setBio("Restoring Nigerian mangroves.")
-    expect(getMockUser()?.bio).toBe("Restoring Nigerian mangroves.")
-
-    setRole("nature_hero")
-    expect(getMockUser()?.role).toBe("nature_hero")
+  it("no longer exposes client-side role switching or fake wallet connection", () => {
+    expect("setRole" in session).toBe(false)
+    expect("connectMockWallet" in session).toBe(false)
+    expect("submitNatureHeroApplication" in session).toBe(false)
   })
 
-  it("disconnects wallet by clearing localStorage and emitting change event", () => {
-    connectMockWallet("SolanaWallet123")
-    expect(getMockUser()).not.toBeNull()
+  it("editing the cached role grants nothing: the token is the only credential", () => {
+    setSession(TOKEN, serverUser)
+    const tampered: MockUser = { ...(getMockUser() as MockUser), role: "admin" }
+    setMockUser(tampered)
+    // The token is unchanged; server functions derive the role from it (see test/convex/auth.test.ts).
+    expect(getSessionToken()).toBe(TOKEN)
+  })
 
-    const changeListener = vi.fn()
-    window.addEventListener("mockuser:change", changeListener)
-
-    disconnectMockWallet()
+  it("clearSession removes token and cache", () => {
+    setSession(TOKEN, serverUser)
+    clearSession()
+    expect(getSessionToken()).toBeNull()
     expect(getMockUser()).toBeNull()
-    expect(changeListener).toHaveBeenCalled()
-
-    window.removeEventListener("mockuser:change", changeListener)
   })
 })

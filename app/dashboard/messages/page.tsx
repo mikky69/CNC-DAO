@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import {
   getStoredMessages,
   updateStoredMessageStatus,
@@ -24,8 +24,8 @@ import {
 
 export default function AdminMessagesPage() {
   const user = useSessionUser()
-  const isAdmin = user?.role === "admin"
-  const adminId = user?.userId
+  const sessionToken = useSessionToken()
+  const isAdmin = (user?.role === "admin" || user?.role === "super_admin")
 
   // Local fallback state
   const [localMessages, setLocalMessages] = useState<ContactMessageItem[]>(() => getStoredMessages())
@@ -40,7 +40,7 @@ export default function AdminMessagesPage() {
   let convexMessages: any[] | undefined = undefined
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    convexMessages = useQuery(api.users.listMessages, {})
+    convexMessages = useQuery(api.users.listMessages, sessionToken ? { sessionToken } : "skip")
   } catch {
     convexMessages = undefined
   }
@@ -116,7 +116,7 @@ export default function AdminMessagesPage() {
     try {
       if (updateStatusMut) {
         await updateStatusMut({
-          adminId: adminId ? String(adminId) : undefined,
+          sessionToken: sessionToken!,
           messageId: messageId as any,
           status,
         })
@@ -138,7 +138,7 @@ export default function AdminMessagesPage() {
     try {
       if (removeMessageMut) {
         await removeMessageMut({
-          adminId: adminId ? String(adminId) : undefined,
+          sessionToken: sessionToken!,
           messageId: messageId as any,
         })
       }

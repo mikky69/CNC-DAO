@@ -3,7 +3,7 @@
 import { useState, useMemo } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import {
   ShieldCheck,
   UserCheck,
@@ -16,12 +16,12 @@ import {
 
 export default function UsersPage() {
   const user = useSessionUser()
-  const isAdmin = user?.role === "admin"
-  const adminId = user?.userId
+  const sessionToken = useSessionToken()
+  const isAdmin = (user?.role === "admin" || user?.role === "super_admin")
 
   const dbUsers = useQuery(
     api.users.listUsers,
-    adminId ? { adminId: adminId as any } : "skip"
+    sessionToken && (user?.role === "admin" || user?.role === "super_admin") ? { sessionToken } : "skip"
   ) ?? []
 
   const setUserRole = useMutation(api.users.setUserRole)
@@ -50,7 +50,7 @@ export default function UsersPage() {
   // Quick stats
   const stats = {
     total: dbUsers.length,
-    admins: dbUsers.filter((u: any) => u.role === "admin").length,
+    admins: dbUsers.filter((u: any) => (u.role === "admin" || u.role === "super_admin")).length,
     natureHeroes: dbUsers.filter((u: any) => u.role === "nature_hero").length,
     regularUsers: dbUsers.filter((u: any) => u.role === "user" || !u.role).length,
   }
@@ -72,7 +72,7 @@ export default function UsersPage() {
     setActionLoadingId(targetUserId)
     try {
       await setUserRole({
-        adminId: user.userId as any,
+        sessionToken: sessionToken!,
         userId: targetUserId as any,
         role: newRole,
       })
@@ -98,7 +98,7 @@ export default function UsersPage() {
     setActionLoadingId(targetUserId)
     try {
       await removeUser({
-        adminId: user.userId as any,
+        sessionToken: sessionToken!,
         userId: targetUserId as any,
       })
     } catch (err) {
@@ -332,7 +332,7 @@ export default function UsersPage() {
                     {/* Role Badge */}
                     <div>
                       <div className="text-[11px] font-medium text-muted-foreground md:hidden mb-1">Role:</div>
-                      {u.role === "admin" ? (
+                      {(u.role === "admin" || u.role === "super_admin") ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-500">
                           <Crown className="h-3 w-3" />
                           <span>Admin</span>

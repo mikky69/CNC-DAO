@@ -8,8 +8,7 @@ import { Header } from "@/components/Header"
 import { Footer } from "@/components/Footer"
 import { Reveal } from "@/components/Reveal"
 import { IconCheck, IconArrow } from "@/components/Icons"
-import { setMockUser } from "@/lib/mockAuth"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 
 export default function ApplyNatureHeroPage() {
   const router = useRouter()
@@ -27,6 +26,7 @@ export default function ApplyNatureHeroPage() {
   })
 
   const user = useSessionUser()
+  const sessionToken = useSessionToken()
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -37,8 +37,8 @@ export default function ApplyNatureHeroPage() {
         router.push("/connect-wallet")
         return
       }
-      const result = await applyMutation({
-        userId: user.userId as any,
+      await applyMutation({
+        sessionToken: sessionToken!,
         fullName: form.fullName,
         email: form.email,
         cityRegion: form.cityRegion,
@@ -46,17 +46,7 @@ export default function ApplyNatureHeroPage() {
         motivation: form.motivation,
         experience: form.experience || undefined,
       })
-      if (result.user) {
-        setMockUser({
-          userId: result.user._id,
-          walletAddress: result.user.walletAddress ?? user.walletAddress,
-          role: result.user.role as any,
-          displayName: result.user.displayName ?? user.displayName,
-          bio: result.user.bio ?? user.bio,
-          avatar: result.user.avatar ?? user.avatar,
-          joinedAt: result.user.joinedAt,
-        })
-      }
+      // Role is refreshed from the server by useSessionUser (users.me).
       setSubmitted(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong")

@@ -10,7 +10,7 @@ import { Header } from "@/components/Header"
 import { Footer } from "@/components/Footer"
 import { Reveal } from "@/components/Reveal"
 import { IconArrow } from "@/components/Icons"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { resizeImage } from "@/lib/mockAuth"
 import { saveCampaignStoredImage } from "@/lib/campaignImages"
 import { Image as ImageIcon, Upload, X } from "lucide-react"
@@ -19,7 +19,8 @@ export default function NewCampaignPage() {
   const router = useRouter()
   const createCampaign = useMutation(api.campaigns.create)
   const user = useSessionUser()
-  const allowed = user ? (user.role === "nature_hero" || user.role === "admin") : false
+  const sessionToken = useSessionToken()
+  const allowed = user ? (user.role === "nature_hero" || (user.role === "admin" || user.role === "super_admin")) : false
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
   const [imagePreview, setImagePreview] = useState<string>("")
@@ -74,7 +75,7 @@ export default function NewCampaignPage() {
 
       try {
         await createCampaign({
-          creatorId: user.userId as any,
+          sessionToken: sessionToken!,
           name: form.name,
           region: form.region,
           participantLimit: parseInt(form.participantLimit, 10) || 1,
@@ -90,7 +91,7 @@ export default function NewCampaignPage() {
         ) {
           // Fallback: Retry without imageUrl for remote validator compatibility
           await createCampaign({
-            creatorId: user.userId as any,
+            sessionToken: sessionToken!,
             name: form.name,
             region: form.region,
             participantLimit: parseInt(form.participantLimit, 10) || 1,

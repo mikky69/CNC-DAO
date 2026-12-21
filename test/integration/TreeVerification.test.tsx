@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen, fireEvent } from "@testing-library/react"
+import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 import React from "react"
 import TreeVerificationPage from "@/app/dashboard/verification/page"
 
@@ -13,6 +13,25 @@ const mockUser = {
 
 vi.mock("@/lib/useAuth", () => ({
   useSessionUser: () => mockUser,
+  useSessionToken: () => "a".repeat(64),
+}))
+
+// On-chain review path: wallet + Anchor programs are mocked; the real
+// review_tree instruction is covered by tests/anchor (localnet).
+const mockReviewTreeIx = vi.fn(async () => ({ ix: true }))
+const mockSendWalletIxs = vi.fn(async () => "sig")
+let walletConnected = true
+vi.mock("@/lib/solana/client", () => ({
+  useNaturrePrograms: () => (walletConnected ? { naturre: {} } : null),
+  reviewTreeIx: (...a: unknown[]) => mockReviewTreeIx(...(a as [])),
+  sendWalletIxs: (...a: unknown[]) => mockSendWalletIxs(...(a as [])),
+}))
+vi.mock("@solana/wallet-adapter-react", () => ({
+  useConnection: () => ({ connection: {} }),
+  useWallet: () =>
+    walletConnected
+      ? { publicKey: { toBase58: () => "Hero1111111111111111111111111111111111111111" }, signTransaction: vi.fn() }
+      : { publicKey: null, signTransaction: undefined },
 }))
 
 // Mock Convex mutations and queries
@@ -29,7 +48,6 @@ vi.mock("@/convex/_generated/api", () => ({
     trees: {
       listAll: "trees:listAll",
       listMine: "trees:listMine",
-      updateStatus: "trees:updateStatus",
     },
   },
 }))
@@ -46,6 +64,7 @@ describe("Tree Verification & Inspector Queue", () => {
         lat: 6.4698,
         lng: 3.5852,
         status: "pending",
+        onChainPda: "11111111111111111111111111111111",
         walletAddress: "0x1111111111111111",
         createdAt: new Date().toISOString(),
       },
@@ -69,8 +88,10 @@ describe("Tree Verification & Inspector Queue", () => {
     expect(screen.getByText("Tree Verification & Validation Queue")).toBeInTheDocument()
     expect(screen.getByText("Lekki Coast Neem")).toBeInTheDocument()
     expect(screen.getByText("Abuja Mahogany")).toBeInTheDocument()
-    expect(screen.getByText("Approve")).toBeInTheDocument()
-    expect(screen.getByText("Mint NFT")).toBeInTheDocument()
+    expect(screen.getByText("Approve (on-chain)")).toBeInTheDocument()
+    // Verifiers cannot mint: only the owner mints after on-chain quorum.
+    expect(screen.queryByText("Mint NFT")).toBeNull()
+    expect(screen.getByText("Awaiting owner's certificate mint")).toBeInTheDocument()
   })
 
   it("opens Tree Details & Inspection Modal when clicking a tree record", () => {
@@ -84,32 +105,28 @@ describe("Tree Verification & Inspector Queue", () => {
     expect(screen.getByText("Geographical Location")).toBeInTheDocument()
     expect(screen.getByText("Open Satellite Map")).toBeInTheDocument()
     expect(screen.getByText("Ecological Impact & Stewardship Consensus")).toBeInTheDocument()
-    expect(screen.getByText("Approve & Verify")).toBeInTheDocument()
+    expect(screen.getByText("Sign on-chain approval")).toBeInTheDocument()
   })
 
-  it("handles tree approval via updateStatus mutation", () => {
+  it("casts the approval as an on-chain review signed by the hero wallet", async () => {
+    walletConnected = true
+    vi.spyOn(window, "prompt").mockReturnValue("Visited site, tree healthy")
     render(<TreeVerificationPage />)
-
-    const approveBtn = screen.getByText("Approve")
-    fireEvent.click(approveBtn)
-
-    expect(mockUpdateTreeStatus).toHaveBeenCalledWith({
-      verifierId: "verifier-1",
-      treeId: "tree-1",
-      status: "verified",
-    })
+    fireEvent.click(screen.getByText("Approve (on-chain)"))
+    await waitFor(() => expect(mockSendWalletIxs).toHaveBeenCalledTimes(1))
+    const [, , treePda, approve, notes] = mockReviewTreeIx.mock.calls[0] as any[]
+    expect(treePda.toBase58()).toBe("11111111111111111111111111111111")
+    expect(approve).toBe(true)
+    expect(notes).toBe("Visited site, tree healthy")
+    expect(mockUpdateTreeStatus).not.toHaveBeenCalled()
   })
 
-  it("handles NFT minting for verified trees", () => {
+  it("refuses to review without a connected validator wallet", async () => {
+    walletConnected = false
     render(<TreeVerificationPage />)
-
-    const mintBtn = screen.getByText("Mint NFT")
-    fireEvent.click(mintBtn)
-
-    expect(mockUpdateTreeStatus).toHaveBeenCalledWith({
-      verifierId: "verifier-1",
-      treeId: "tree-2",
-      status: "minted",
-    })
+    fireEvent.click(screen.getByText("Approve (on-chain)"))
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Connect the wallet/)
+    expect(mockReviewTreeIx).not.toHaveBeenCalled()
+    walletConnected = true
   })
 })

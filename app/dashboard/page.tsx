@@ -5,7 +5,7 @@ import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { BadgeIcon } from "@/components/Icons"
 import { getBadges } from "@/lib/badges"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { useMyTrees, useAllTrees } from "@/lib/useTrees"
 import { useState, useEffect } from "react"
 import { getStoredMessages } from "@/lib/messagesStorage"
@@ -34,7 +34,8 @@ function formatAddress(addr: string | undefined): string {
 
 export default function DashboardOverviewPage() {
   const user = useSessionUser()
-  const isAdmin = user?.role === "admin"
+  const sessionToken = useSessionToken()
+  const isAdmin = (user?.role === "admin" || user?.role === "super_admin")
   const isNatureHero = user?.role === "nature_hero" || isAdmin
 
   // Personal trees for normal users
@@ -45,12 +46,12 @@ export default function DashboardOverviewPage() {
   // Admin-specific queries
   const usersList = useQuery(
     api.users.listUsers,
-    isAdmin && user?.userId ? { adminId: user.userId as any } : "skip",
+    isAdmin && sessionToken ? { sessionToken } : "skip",
   ) ?? []
 
   const heroApplications = useQuery(
     api.natureHeroes.listApplications,
-    isAdmin && user?.userId ? { adminId: user.userId as any } : "skip",
+    isAdmin && sessionToken ? { sessionToken } : "skip",
   ) ?? []
 
   const campaigns = useQuery(api.campaigns.list) ?? []

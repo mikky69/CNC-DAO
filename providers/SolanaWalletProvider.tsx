@@ -3,18 +3,18 @@
 import { type ReactNode, useMemo } from "react"
 import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react"
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui"
-import {
-  PhantomWalletAdapter,
-  SolflareWalletAdapter,
-  CoinbaseWalletAdapter,
-} from "@solana/wallet-adapter-wallets"
-import { clusterApiUrl } from "@solana/web3.js"
+// Individual adapter packages: the @solana/wallet-adapter-wallets barrel pulls in
+// Torus/Ethereum dependencies that break the build.
+import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom"
+import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare"
+import { CoinbaseWalletAdapter } from "@solana/wallet-adapter-coinbase"
+import { getRpcUrl } from "@/lib/solana/config"
 
 // Import the default wallet adapter CSS
 import "@solana/wallet-adapter-react-ui/styles.css"
 
-const SOLANA_RPC =
-  process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? clusterApiUrl("mainnet-beta")
+// Cluster comes from NEXT_PUBLIC_SOLANA_CLUSTER (default: localnet). Never defaults to mainnet.
+const SOLANA_RPC = getRpcUrl()
 
 export function SolanaWalletProvider({ children }: { children: ReactNode }) {
   const wallets = useMemo(

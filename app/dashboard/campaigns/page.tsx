@@ -4,7 +4,7 @@ import { useState, useRef } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { ConvexError } from "convex/values"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { resizeImage } from "@/lib/mockAuth"
 import { saveCampaignStoredImage, getCampaignImage } from "@/lib/campaignImages"
 import {
@@ -24,9 +24,10 @@ import {
 
 export default function DashboardCampaignsPage() {
   const user = useSessionUser()
+  const sessionToken = useSessionToken()
   const campaigns = useQuery(api.campaigns.list) ?? []
-  const isNatureHero = user?.role === "nature_hero" || user?.role === "admin"
-  const isAdmin = user?.role === "admin"
+  const isNatureHero = user?.role === "nature_hero" || (user?.role === "admin" || user?.role === "super_admin")
+  const isAdmin = (user?.role === "admin" || user?.role === "super_admin")
 
   const createMutation = useMutation(api.campaigns.create)
   const updateMutation = useMutation(api.campaigns.update)
@@ -133,7 +134,7 @@ export default function DashboardCampaignsPage() {
       if (editingCampaign) {
         try {
           await updateMutation({
-            adminId: user.userId as any,
+            sessionToken: sessionToken!,
             campaignId: editingCampaign._id as any,
             ...payloadWithImg,
           })
@@ -147,7 +148,7 @@ export default function DashboardCampaignsPage() {
             // Fallback for when campaigns:update or imageUrl is still syncing on remote Convex
             try {
               await removeMutation({
-                adminId: user.userId as any,
+                sessionToken: sessionToken!,
                 campaignId: editingCampaign._id as any,
               })
             } catch {
@@ -156,12 +157,12 @@ export default function DashboardCampaignsPage() {
 
             try {
               await createMutation({
-                creatorId: user.userId as any,
+                sessionToken: sessionToken!,
                 ...payloadWithImg,
               })
             } catch (createErr: any) {
               await createMutation({
-                creatorId: user.userId as any,
+                sessionToken: sessionToken!,
                 ...payloadWithoutImg,
               } as any)
             }
@@ -172,7 +173,7 @@ export default function DashboardCampaignsPage() {
       } else {
         try {
           await createMutation({
-            creatorId: user.userId as any,
+            sessionToken: sessionToken!,
             ...payloadWithImg,
           })
         } catch (createErr: any) {
@@ -182,7 +183,7 @@ export default function DashboardCampaignsPage() {
             errMsg.includes("ArgumentValidationError")
           ) {
             await createMutation({
-              creatorId: user.userId as any,
+              sessionToken: sessionToken!,
               ...payloadWithoutImg,
             } as any)
           } else {
@@ -209,7 +210,7 @@ export default function DashboardCampaignsPage() {
   async function handleJoin(campaignId: string) {
     setJoiningId(campaignId)
     try {
-      await joinMutation({ campaignId: campaignId as any })
+      await joinMutation({ sessionToken: sessionToken!, campaignId: campaignId as any })
       setJoinedMap((prev) => ({ ...prev, [campaignId]: true }))
     } catch (err) {
       console.error("Failed to join", err)
@@ -223,7 +224,7 @@ export default function DashboardCampaignsPage() {
     if (!confirm("Are you sure you want to delete this campaign?")) return
     try {
       await removeMutation({
-        adminId: user.userId as any,
+        sessionToken: sessionToken!,
         campaignId: campaignId as any,
       })
     } catch (err) {

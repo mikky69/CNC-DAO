@@ -7,6 +7,7 @@ import { WalletMultiButton } from "@solana/wallet-adapter-react-ui"
 import bs58 from "bs58"
 import { api } from "@/convex/_generated/api"
 import { useSessionToken } from "@/lib/useAuth"
+import { naturreApi } from "@/lib/solana/client"
 
 /**
  * Links a Solana wallet to the signed-in Naturre account by signing a
@@ -36,6 +37,8 @@ export function WalletLinkCard() {
       const ch = await requestChallenge({ sessionToken, wallet })
       const sig = await signMessage(new TextEncoder().encode(ch.message))
       await verifyLink({ sessionToken, wallet, nonce: ch.nonce, signature: bs58.encode(sig) })
+      // Derive the on-chain identity hash now (server-side) so validator approval and mints work immediately.
+      await naturreApi("/api/account/identity", sessionToken, {}).catch(() => {})
     } catch (e: any) {
       setError(e?.data ?? e?.message ?? "Linking failed")
     } finally {

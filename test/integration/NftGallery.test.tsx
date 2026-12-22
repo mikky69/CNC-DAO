@@ -12,6 +12,12 @@ const mockUser = {
 
 vi.mock("@/lib/useAuth", () => ({
   useSessionUser: () => mockUser,
+  useSessionToken: () => "test-session",
+}))
+
+// Clan Identity queries (Convex cache of indexed on-chain badges): none held in these tests.
+vi.mock("convex/react", () => ({
+  useQuery: () => [],
 }))
 
 const sampleTrees = [
@@ -53,7 +59,8 @@ describe("NFT Gallery & Proof of Stewardship", () => {
     expect(screen.getByText("My Minted NFTs")).toBeInTheDocument()
     expect(screen.getByText("Ready to Mint")).toBeInTheDocument()
     expect(screen.getByText("Global On-Chain NFTs")).toBeInTheDocument()
-    expect(screen.getByText("Solana")).toBeInTheDocument()
+    // Network tile names the configured cluster and never claims Mainnet by default
+    expect(screen.getByTestId("network-indicator").textContent).not.toBe("Mainnet")
   })
 
   it("renders Impact Certificate cards with on-chain metadata", () => {

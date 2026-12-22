@@ -64,7 +64,8 @@ export const POST = route(async (req, env) => {
 
   try {
     await update("generating")
-    const out = await images.generate({ prompt, references: templates, size: "1024x1024" })
+    const out = await images.generate({ prompt, references: templates, size: "1024x1024", traits, seed, clan: art.name } as Parameters<typeof images.generate>[0])
+    const realisedTraits = out.appliedTraits ?? traits
     await update("validating")
     validateGeneratedImage(out.bytes)
     const imageSha = hex(sha256(out.bytes))
@@ -79,7 +80,7 @@ export const POST = route(async (req, env) => {
       guardianTitle: category.guardianTitle,
       imageCid: image.cid,
       imageSha256: imageSha,
-      traits,
+      traits: realisedTraits,
       provenance: { jobId, provider: out.provider, model: out.model, templateSha256: art.templates.map((t) => t.sha256), generatedAt: new Date().toISOString() },
     })
     const meta = await ipfs.uploadJson(metadata, `naturre-clan-${categoryId}-${jobId}`)

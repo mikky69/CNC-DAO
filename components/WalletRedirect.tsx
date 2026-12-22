@@ -6,7 +6,7 @@ import { useWallet } from "@solana/wallet-adapter-react"
 import { useMutation } from "convex/react"
 import bs58 from "bs58"
 import { api } from "@/convex/_generated/api"
-import { setSession } from "@/lib/mockAuth"
+import { authFetch, setSession } from "@/lib/mockAuth"
 
 /**
  * Sign in with a Solana wallet. After the wallet connects, the user signs a
@@ -19,7 +19,6 @@ export function WalletRedirect() {
   const { connected, publicKey, signMessage, disconnect } = useWallet()
   const router = useRouter()
   const requestChallenge = useMutation(api.wallets.requestLoginChallenge)
-  const verifyLogin = useMutation(api.wallets.verifyLogin)
   const started = useRef(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -32,8 +31,10 @@ export function WalletRedirect() {
         if (!signMessage) throw new Error("This wallet does not support message signing.")
         const ch = await requestChallenge({ wallet })
         const sig = await signMessage(new TextEncoder().encode(ch.message))
-        const res = await verifyLogin({ wallet, nonce: ch.nonce, signature: bs58.encode(sig) })
-        setSession(res.sessionToken, res.user)
+        const r = await authFetch("/api/auth/wallet", { wallet, nonce: ch.nonce, signature: bs58.encode(sig) })
+        const res = await r.json().catch(() => ({ error: "Unexpected server response" }))
+        if (!r.ok) throw new Error(res.error ?? "Wallet sign-in failed")
+        setSession(res)
         router.push("/dashboard")
       } catch (e: any) {
         setError(e?.data ?? e?.message ?? "Wallet sign-in failed")

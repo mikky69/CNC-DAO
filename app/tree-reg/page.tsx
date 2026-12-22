@@ -43,6 +43,7 @@ export default function TreeRegPage() {
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState("")
   const [step, setStep] = useState(1)
+  const [plantingDate, setPlantingDate] = useState("")
   const [coords, setCoords] = useState<{ lat: string; lng: string }>({ lat: "", lng: "" })
   const [treeName, setTreeName] = useState("")
   const [species, setSpecies] = useState("")
@@ -235,6 +236,7 @@ export default function TreeRegPage() {
                         lat,
                         lng,
                         imageUrl: treePhoto || undefined,
+                        plantingDate: /^\d{4}-\d{2}-\d{2}$/.test(plantingDate) ? plantingDate : undefined,
                       })
 
                       setSubmitted(true)
@@ -276,7 +278,7 @@ export default function TreeRegPage() {
                           ))}
                         </datalist>
                       </div>
-                      <Field label="Planting date" type="date" required />
+                      <Field label="Planting date" type="date" required value={plantingDate} onChange={setPlantingDate} />
                       <div className="grid grid-cols-2 gap-4">
                         <Field
                           label="Approx. height (m)"

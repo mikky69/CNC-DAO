@@ -1,5 +1,6 @@
 "use client"
 
+import { ipfsUrl } from "@/lib/ipfs"
 import { useState } from "react"
 import { useMutation, useQuery } from "convex/react"
 import { PublicKey } from "@solana/web3.js"
@@ -33,7 +34,7 @@ const UNRESOLVED_POLICIES = [
   ["Certificate recipient policy", "Certificates are issued only to the registering account's linked wallet."],
   ["Carbon / DAO benefits", "Not conferred. Certificate metadata carries an explicit legal notice."],
   ["Lifecycle evidence policy", "Reason codes + case reference hash recorded on-chain; evidence standards pending."],
-  ["Terra / Sylva artwork mapping", "Templates unassigned in assets/nft-templates/manifest.json; generation refused until approved."],
+  ["Terra / Sylvia artwork mapping", "Approved by the owner 2026-12-21 (Terra = male, Sylvia = female)."],
   ["Precise location disclosure", "Public views coarsened to 0.1°; precise GPS only to owner and reviewers."],
 ] as const
 
@@ -58,6 +59,7 @@ export default function AdminPage() {
   const users = useQuery(api.users.listUsers, isAdmin && sessionToken ? { sessionToken } : "skip") ?? []
   const audit = useQuery(api.users.listAuditLog, isAdmin && sessionToken ? { sessionToken, limit: 50 } : "skip")
   const reviewJob = useMutation(api.clan.reviewJob)
+  const categories = useQuery(api.clan.listCategories, {}) ?? []
 
   const programs = useNaturrePrograms()
   const { connection } = useConnection()
@@ -81,9 +83,26 @@ export default function AdminPage() {
       setMessage({ ok: true, text: `Submitted ${sig.slice(0, 12)}… — the indexer will reflect it shortly.` })
     } catch (e: any) {
       const t = String(e?.message ?? e)
-      setMessage({ ok: false, text: t.includes("Unauthorized") || t.includes("2003") || t.includes("ConstraintRaw") ? "This wallet is not the configured on-chain authority." : t })
+      // Surface the programme's own error (e.g. InvalidStatusTransition) instead of the raw simulation dump.
+      const anchor = t.match(/Error Code: (\w+)\. Error Number: \d+\. Error Message: ([^"\n]+?)\.?["\n]/)
+      setMessage({
+        ok: false,
+        text: t.includes("Unauthorized") || t.includes("2003") || t.includes("ConstraintRaw")
+          ? "This wallet is not the configured on-chain authority."
+          : anchor ? `Rejected by the programme: ${anchor[2].replace(/\.+$/, "")} (${anchor[1]}).` : t,
+      })
     } finally {
       setBusy(null)
+    }
+  }
+
+  async function review(jobId: (typeof jobs)[number]["_id"], approve: boolean) {
+    setMessage(null)
+    try {
+      await reviewJob({ sessionToken: sessionToken!, jobId, approve, reason: approve ? undefined : ask("Reason for rejection:") })
+      setMessage({ ok: true, text: approve ? "Artwork approved — the member can now mint." : "Artwork rejected." })
+    } catch (e: any) {
+      setMessage({ ok: false, text: e?.data ?? e?.message ?? "Review failed" })
     }
   }
 
@@ -118,6 +137,23 @@ export default function AdminPage() {
           </div>
         </Section>
 
+        <Section title="Clan supply (on-chain, indexed)">
+          {categories.length === 0 && <p className="text-xs text-muted-foreground">No clans indexed yet.</p>}
+          {categories.map((c) => (
+            <div key={c.categoryId} className="mb-2 flex items-center justify-between text-xs" data-testid={`supply-${c.name.toLowerCase()}`}>
+              <span className="text-foreground">
+                {c.name} <span className="text-muted-foreground">· {c.guardianTitle}</span>
+              </span>
+              <span className="font-mono text-muted-foreground">
+                {c.minted.toLocaleString()} / {c.maxSupply.toLocaleString()} {c.enabled ? "" : "(closed)"}
+              </span>
+            </div>
+          ))}
+          <div className="mt-2 text-[11px] text-muted-foreground">
+            Certificates indexed: {certificates.length} · Clan badges indexed: {memberships.length}
+          </div>
+        </Section>
+
         <Section title="Pending decisions (implemented as disabled interfaces)">
           <ul className="space-y-1.5 text-xs">
             {UNRESOLVED_POLICIES.map(([k, v]) => (
@@ -133,14 +169,14 @@ export default function AdminPage() {
         {jobs.length === 0 && <p className="text-xs text-muted-foreground">Nothing awaiting review.</p>}
         <div className="grid gap-4 sm:grid-cols-3">
           {jobs.map((j) => (
-            <div key={j._id} className="rounded-2xl border border-border p-3 text-xs">
-              {j.imageCid && <img src={`https://gateway.pinata.cloud/ipfs/${j.imageCid}`} alt="Artwork for review" className="mb-2 aspect-square w-full rounded-xl object-cover" />}
+            <div key={j._id} className="rounded-2xl border border-border p-3 text-xs" data-testid={`art-review-${j.character.toLowerCase()}`}>
+              {j.imageCid && <img src={ipfsUrl(j.imageCid) ?? undefined} alt="Artwork for review" className="mb-2 aspect-square w-full rounded-xl object-cover" />}
               <div className="font-semibold text-foreground">{j.character}</div>
               <div className="text-muted-foreground">{j.provider} · {j.model}</div>
               <div className="mt-1 break-all text-[10px] text-muted-foreground">sha256 {j.imageSha256}</div>
               <div className="mt-2 flex gap-2">
-                <button className="rounded-full bg-[#1db954] px-3 py-1 font-bold text-black" onClick={() => reviewJob({ sessionToken: sessionToken!, jobId: j._id, approve: true })}>Approve</button>
-                <button className="rounded-full border border-border px-3 py-1" onClick={() => reviewJob({ sessionToken: sessionToken!, jobId: j._id, approve: false, reason: ask("Reason for rejection:") })}>Reject</button>
+                <button className="rounded-full bg-[#1db954] px-3 py-1 font-bold text-black" onClick={() => review(j._id, true)}>Approve</button>
+                <button className="rounded-full border border-border px-3 py-1" onClick={() => review(j._id, false)}>Reject</button>
               </div>
             </div>
           ))}
@@ -153,7 +189,7 @@ export default function AdminPage() {
           {users
             .filter((u) => u.role === "nature_hero")
             .map((u) => (
-              <div key={u._id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div key={u._id} className="flex flex-wrap items-center justify-between gap-2 text-xs" data-testid={`validator-row-${u.walletAddress ?? u._id}`}>
                 <span className="text-foreground">{u.displayName ?? u.name ?? u.email}</span>
                 <span className="font-mono text-muted-foreground">{u.walletAddress ?? "no wallet"}</span>
                 {u.isValidatorActive ? (
@@ -164,7 +200,7 @@ export default function AdminPage() {
                     className="rounded-full border border-border px-3 py-1 disabled:opacity-40"
                     onClick={() => onChain(`v-${u._id}`, () => approveValidatorIx(programs!.naturre, wallet.publicKey!, new PublicKey(u.walletAddress!), u.accountHash!))}
                   >
-                    Approve on-chain
+                    {!u.walletAddress ? "Needs linked wallet" : !u.accountHash ? "Awaiting identity sync" : "Approve on-chain"}
                   </button>
                 )}
               </div>
@@ -175,7 +211,7 @@ export default function AdminPage() {
       <Section title="Clan memberships">
         <div className="space-y-1.5">
           {memberships.map((m) => (
-            <div key={m.membershipPda} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div key={m.membershipPda} className="flex flex-wrap items-center justify-between gap-2 text-xs" data-testid={`membership-row-${m.categoryId}-${m.serial}`}>
               <a className="font-mono text-[#1db954] hover:underline" href={explorerUrl("address", m.mint)} target="_blank" rel="noopener noreferrer">
                 {m.categoryId}#{m.serial} {m.mint.slice(0, 6)}…
               </a>
@@ -197,7 +233,7 @@ export default function AdminPage() {
       <Section title="Certificate lifecycle">
         <div className="space-y-1.5">
           {certificates.map((c) => (
-            <div key={c.certificatePda} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div key={c.certificatePda} className="flex flex-wrap items-center justify-between gap-2 text-xs" data-testid={`certificate-row-${c.certificateId}`}>
               <span className="font-mono text-foreground">{c.certificateId}</span>
               <span className="text-muted-foreground">{c.status}</span>
               <select

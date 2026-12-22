@@ -3,7 +3,7 @@
 Program ID (localnet keypair): `JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ`. Not deployed to devnet or mainnet.
 
 ## Model
-- Categories: **Terra** and **Sylva**, 2,222 each, 4,444 total (`set_max_total_supply` cannot go below minted). Supply is enforced on-chain per category and globally.
+- Categories: **Terra** (Guardian of the Earth) and **Sylvia** (Guardian of the Forest), 2,222 each, 4,444 total (`set_max_total_supply` cannot go below minted). Supply is enforced on-chain per category and globally.
 - Badge = Token-2022 mint with **NonTransferable**, **MetadataPointer** and **TokenMetadata** extensions, supply 1, mint authority removed after minting. It cannot be transferred or sold.
 - One active membership per account hash (`membership` PDA seeded by account hash), co-signed by the attestor.
 - Solara is **not** a clan category (see `assets/nft-templates/manifest.json`, `separateCharacters`).

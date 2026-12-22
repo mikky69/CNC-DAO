@@ -147,8 +147,62 @@ export async function createSession(
   return { sessionToken, expiresAt }
 }
 
+// ─── Short-lived access tokens ──────────────────────────
+//
+// The long-lived session token lives only in an httpOnly cookie handled by the
+// Next.js server. Browser code receives a short-lived access token instead:
+//   at1.<sessionId>.<expiresAtMs>.<hmac>
+// hmac = HMAC-SHA256(NATURRE_SERVER_SECRET, "naturre:access:v1:<sessionId>.<exp>")
+// It is bound to one session row, so revoking the session revokes the token.
+
+export const ACCESS_TOKEN_TTL_MS = 15 * 60 * 1000
+const ACCESS_PREFIX = "at1."
+
+async function hmacHex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder()
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret) as unknown as ArrayBuffer,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  )
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message) as unknown as ArrayBuffer)
+  return bytesToHex(new Uint8Array(sig))
+}
+
+function accessSecret(): string | null {
+  const s = process.env.NATURRE_SERVER_SECRET
+  return s && s.length >= MIN_SECRET_LEN ? s : null
+}
+
+export async function issueAccessToken(sessionId: Id<"sessions">, sessionExpiresAt: string, now = Date.now()) {
+  const secret = accessSecret()
+  if (!secret) throw new ConvexError("Server misconfigured: NATURRE_SERVER_SECRET is not set")
+  const exp = Math.min(now + ACCESS_TOKEN_TTL_MS, new Date(sessionExpiresAt).getTime())
+  const mac = await hmacHex(secret, `naturre:access:v1:${sessionId}.${exp}`)
+  return { accessToken: `${ACCESS_PREFIX}${sessionId}.${exp}.${mac}`, expiresAt: new Date(exp).toISOString() }
+}
+
+async function findSessionByAccessToken(ctx: QueryCtx, token: string) {
+  const parts = token.slice(ACCESS_PREFIX.length).split(".")
+  if (parts.length !== 3) return null
+  const [rawId, expStr, mac] = parts
+  const exp = Number(expStr)
+  if (!/^\d{13}$/.test(expStr) || !Number.isFinite(exp) || exp <= Date.now()) return null
+  if (!/^[0-9a-f]{64}$/.test(mac)) return null
+  const secret = accessSecret()
+  if (!secret) return null
+  const expected = await hmacHex(secret, `naturre:access:v1:${rawId}.${expStr}`)
+  if (!timingSafeEqual(expected, mac)) return null
+  const id = ctx.db.normalizeId("sessions", rawId)
+  return id ? ctx.db.get(id) : null
+}
+
 async function findSession(ctx: QueryCtx, sessionToken: string) {
-  if (typeof sessionToken !== "string" || sessionToken.length !== 64) return null
+  if (typeof sessionToken !== "string") return null
+  if (sessionToken.startsWith(ACCESS_PREFIX)) return findSessionByAccessToken(ctx, sessionToken)
+  if (sessionToken.length !== 64) return null
   const tokenHash = await sha256Hex(sessionToken)
   return ctx.db
     .query("sessions")

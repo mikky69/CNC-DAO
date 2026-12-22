@@ -7,6 +7,13 @@
 - Login failures are **returned** (`{ ok: false, error }`), not thrown, so the rate-limit counter commits (Convex rolls back thrown mutations). Error text is generic ("Invalid email or password").
 - Deactivated users cannot log in and their sessions are revoked. Users are never deleted (`removeUser` = deactivate).
 
+### Browser session model (2026-12-22)
+- The 64-hex session token is set by the Next.js API (`/api/auth/login|register|wallet|convex-session`) as an **httpOnly** cookie: `naturre_session` on HTTP, `__Host-naturre_session` + `Secure` on HTTPS; `SameSite=Strict`; never returned in a response body.
+- The page receives only an **access token** `at1.<sessionId>.<expMs>.<hmac>` (HMAC-SHA256 with `NATURRE_SERVER_SECRET`, 15-minute TTL), kept in memory (`lib/mockAuth.ts`) and refreshed from `/api/auth/token`. Convex resolves it through the session row, so logout/revocation also kills access tokens.
+- Cookie-authenticated routes require the `x-naturre-csrf: 1` header and an `Origin` matching the host or `NATURRE_APP_DOMAIN`.
+- A token left in `localStorage` by an older build is sent once to `/api/auth/adopt`, moved into the cookie and deleted from storage.
+- First super-admin: `npx convex run bootstrap:bootstrapSuperAdmin '{"email":"…"}'` (internal; only works while no super-admin exists; audited).
+
 ## Roles and capabilities
 Roles: `user`, `nature_hero_pending`, `nature_hero`, `admin`, `super_admin`. `ROLE_CAPABILITIES` maps roles to capabilities (`tree:review`, `hero:review`, `messages:manage`, `users:set_role`, `users:grant_admin`, `clan:review_art`, `certificate:lifecycle`, `audit:read`, ...). Checks use `requireCapability`.
 - Only `super_admin` can grant or remove `admin`; nobody can change their own role; every change writes `auditLogs`.

@@ -9,14 +9,7 @@ import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { useServerTx } from "@/lib/useServerTx"
 import { explorerUrl } from "@/lib/solana/config"
 import { WalletLinkCard } from "@/components/WalletLinkCard"
-
-const STATUS_COLOR: Record<string, string> = {
-  active: "#1db954",
-  at_risk: "#f0a830",
-  deceased: "#9ca3af",
-  replaced: "#60a5fa",
-  revoked: "#ef4444",
-}
+import { CertificateCard } from "@/components/CertificateCard"
 
 function EvidenceUploader({ treeId, sessionToken }: { treeId: Id<"trees">; sessionToken: string }) {
   const generateUploadUrl = useMutation(api.trees.generateEvidenceUploadUrl)
@@ -85,18 +78,7 @@ export default function CertificatesPage() {
           <h2 className="mb-3 text-lg font-bold text-foreground">Your certificates</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             {certificates.map((c) => (
-              <div key={c.certificatePda} className="rounded-3xl border border-border bg-card p-5">
-                <div className="flex items-center justify-between">
-                  <div className="font-mono text-sm font-bold text-foreground">{c.certificateId}</div>
-                  <span className="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase" style={{ color: STATUS_COLOR[c.status] ?? "inherit" }}>
-                    {c.status.replace("_", " ")}
-                  </span>
-                </div>
-                <div className="mt-2 text-xs text-muted-foreground">Issued {new Date(c.issuedAt).toLocaleDateString()}</div>
-                <a className="mt-2 block text-xs text-[#1db954] hover:underline" href={explorerUrl("address", c.asset)} target="_blank" rel="noopener noreferrer">
-                  Verify asset on Solana Explorer →
-                </a>
-              </div>
+              <CertificateCard key={c.certificatePda} c={c} viewerWallet={user.walletAddress} />
             ))}
           </div>
         </section>

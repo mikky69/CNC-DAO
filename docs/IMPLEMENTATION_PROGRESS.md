@@ -12,6 +12,9 @@ Working log for the multi-stage implementation. Newest entries last.
 | 6 | Server services (attestor, IPFS, image generation, tx builders) | Done | `test/unit/server.test.ts` 15/15; builders on localnet (Anchor suite) |
 | 7 | Frontend integration (wallet provider, clan, certificates, gallery, admin) | Done | `npx vitest run` 18 files / 69 tests (2026-12-21) |
 | 8 | Indexer (clan/certificate events, pagination, runner) | Done | `test/indexer` 8/8; real-tx parsing on localnet; Anchor suite 52/52 |
+| 10 | Cookie sessions + CSRF, Kubo IPFS, template image provider, owner artwork mapping | Done | vitest 77/77, Convex 33/33, Anchor 52/52, cargo 13 (2026-12-22) |
+| 11 | Localnet clean-room live E2E (real app, browser, wallets, chain, IPFS, indexer) | Done | 12/12 checks, 37 screenshots: `artifacts/naturre-localnet/` |
+| 12 | Devnet deployment | **Blocked** | Devnet faucet closed (HTTP 410); deployer needs ≈5.5 Devnet SOL. See `artifacts/naturre-devnet/FINAL-DEVNET-REPORT.md` |
 | 9 | Docs, env template, final report | Done | `docs/*.md` (10 new docs), README testing section, `.env.example`, `npm run check:env` |
 
 ## Decisions recorded

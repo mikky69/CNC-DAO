@@ -1,15 +1,16 @@
 "use client"
 
 /**
- * Client session storage.
+ * Client session state.
  *
- * Holds the opaque Convex session token plus a DISPLAY-ONLY cache of the
- * profile (for instant rendering before `users.me` resolves). Nothing here is
- * trusted: every Convex function derives identity and role from the session
- * token server-side, so editing localStorage grants nothing.
+ * The long-lived session token lives ONLY in an httpOnly cookie set by the
+ * Next.js server (/api/auth/*); page scripts cannot read it. The page holds a
+ * short-lived access token (15 min) in memory and refreshes it from the
+ * cookie. Nothing session-related is written to localStorage. A DISPLAY-ONLY
+ * profile cache is kept for instant rendering; it grants nothing, because
+ * every Convex function derives identity and role server-side.
  *
- * (File name kept for import compatibility; the old client-side role
- * switching helpers were removed.)
+ * (File name kept for import compatibility.)
  */
 
 export type UserRole = "user" | "nature_hero_pending" | "nature_hero" | "admin" | "super_admin"
@@ -37,17 +38,123 @@ export type MockUser = {
 }
 
 const STORAGE_KEY = "cncdao_mock_user"
-const TOKEN_KEY = "naturre_session_token"
+/** Pre-cookie storage key; read once for migration, then deleted. */
+const LEGACY_TOKEN_KEY = "naturre_session_token"
 export const SESSION_EVENT = "mockuser:change"
+export const CSRF_HEADER = "x-naturre-csrf"
+
+export type SessionStatus = "loading" | "authenticated" | "anonymous"
+
+let accessToken: string | null = null
+let accessExpiresAt = 0
+let status: SessionStatus = typeof window === "undefined" ? "anonymous" : "loading"
+let refreshTimer: ReturnType<typeof setTimeout> | null = null
+let inflight: Promise<boolean> | null = null
+let started = false
 
 function emit() {
   window.dispatchEvent(new Event(SESSION_EVENT))
 }
 
+type AccessResponse = { accessToken: string; expiresAt: string; user?: ServerUser }
+
+let generation = 0
+
+function applyAccess(res: AccessResponse) {
+  accessToken = res.accessToken
+  accessExpiresAt = new Date(res.expiresAt).getTime()
+  status = "authenticated"
+  if (res.user) localStorage.setItem(STORAGE_KEY, JSON.stringify(toSessionUser(res.user)))
+  if (refreshTimer) clearTimeout(refreshTimer)
+  const delay = Math.max(5_000, accessExpiresAt - Date.now() - 60_000)
+  refreshTimer = setTimeout(() => void refreshSession(), delay)
+  emit()
+}
+
+function dropLocal() {
+  accessToken = null
+  accessExpiresAt = 0
+  status = "anonymous"
+  if (refreshTimer) clearTimeout(refreshTimer)
+  refreshTimer = null
+  localStorage.removeItem(STORAGE_KEY)
+  localStorage.removeItem(LEGACY_TOKEN_KEY)
+  emit()
+}
+
+/** POST to a same-origin auth route with the CSRF header; cookies ride along. */
+export async function authFetch(path: string, body?: unknown): Promise<Response> {
+  return fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json", [CSRF_HEADER]: "1" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+}
+
+/** Exchanges the cookie session for a fresh access token. */
+export function refreshSession(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false)
+  if (inflight) return inflight
+  const gen = generation
+  inflight = (async () => {
+    try {
+      const r = await authFetch("/api/auth/token")
+      if (gen !== generation) return false // a logout happened meanwhile
+      if (!r.ok) {
+        if (r.status === 401) dropLocal()
+        else if (status === "loading") {
+          status = "anonymous"
+          emit()
+        }
+        return false
+      }
+      const body = (await r.json()) as Partial<AccessResponse>
+      if (!body.accessToken || !body.expiresAt) {
+        dropLocal()
+        return false
+      }
+      applyAccess(body as AccessResponse)
+      return true
+    } catch {
+      if (status === "loading") {
+        status = "anonymous"
+        emit()
+      }
+      return false
+    } finally {
+      inflight = null
+    }
+  })()
+  return inflight
+}
+
+/** Starts session tracking once per page: migrates a legacy token, else refreshes from the cookie. */
+export function initSession() {
+  if (typeof window === "undefined" || started) return
+  started = true
+  const legacy = localStorage.getItem(LEGACY_TOKEN_KEY)
+  if (legacy && /^[0-9a-f]{64}$/.test(legacy)) {
+    localStorage.removeItem(LEGACY_TOKEN_KEY)
+    void authFetch("/api/auth/adopt", { sessionToken: legacy })
+      .then(async (r) => (r.ok ? applyAccess((await r.json()) as AccessResponse) : refreshSession()))
+      .catch(() => refreshSession())
+    return
+  }
+  void refreshSession()
+}
+
+/** The in-memory access token, or null. Never the long-lived session token. */
 export function getSessionToken(): string | null {
   if (typeof window === "undefined") return null
-  const t = localStorage.getItem(TOKEN_KEY)
-  return t && /^[0-9a-f]{64}$/.test(t) ? t : null
+  initSession()
+  if (accessToken && accessExpiresAt - Date.now() < 30_000) void refreshSession()
+  return accessToken && accessExpiresAt > Date.now() ? accessToken : null
+}
+
+export function getSessionStatus(): SessionStatus {
+  if (typeof window !== "undefined") initSession()
+  return status
 }
 
 /** Display cache. Not authoritative. */
@@ -94,22 +201,32 @@ export function toSessionUser(u: ServerUser): MockUser {
   }
 }
 
-/** Stores a freshly issued session (from login, register, wallet sign-in or OAuth bridge). */
-export function setSession(sessionToken: string, user?: ServerUser) {
+/** Applies a session response from /api/auth/{login,register,wallet,convex-session}. */
+export function setSession(res: AccessResponse) {
   if (typeof window === "undefined") return
-  localStorage.setItem(TOKEN_KEY, sessionToken)
-  if (user) localStorage.setItem(STORAGE_KEY, JSON.stringify(toSessionUser(user)))
-  emit()
+  started = true
+  applyAccess(res)
 }
 
+/** Clears local session state only (use logoutSession to revoke server-side). */
 export function clearSession() {
   if (typeof window === "undefined") return
-  localStorage.removeItem(TOKEN_KEY)
-  localStorage.removeItem(STORAGE_KEY)
-  emit()
+  dropLocal()
 }
 
-/** Backwards-compatible name used by existing UI. Call users.logout first to revoke server-side. */
+/** Revokes the server session, clears the cookie and local state. */
+export async function logoutSession() {
+  if (typeof window === "undefined") return
+  generation++
+  started = true
+  try {
+    await authFetch("/api/auth/logout")
+  } finally {
+    dropLocal()
+  }
+}
+
+/** Backwards-compatible name used by existing UI. */
 export const disconnectMockWallet = clearSession
 
 export function resizeImage(file: File, maxSize = 256): Promise<string> {

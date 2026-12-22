@@ -5,7 +5,11 @@ import Link from "next/link"
 import { useSessionUser } from "@/lib/useAuth"
 import { useMyTrees, useAllTrees } from "@/lib/useTrees"
 import { getTreeImage } from "@/lib/treePhotos"
-import { explorerUrl } from "@/lib/solana/config"
+import { explorerUrl, getCluster } from "@/lib/solana/config"
+import { useQuery } from "convex/react"
+import { api } from "@/convex/_generated/api"
+import { useSessionToken } from "@/lib/useAuth"
+import { ClanBadgeCard } from "@/components/ClanBadgeCard"
 import { Sparkles, CheckCircle2, ShieldCheck, MapPin, Layers, Globe, ExternalLink } from "lucide-react"
 
 export default function DashboardNFTPage() {
@@ -13,6 +17,12 @@ export default function DashboardNFTPage() {
   const myTrees = useMyTrees(user?.walletAddress)
   const allTrees = useAllTrees()
   const [activeTab, setActiveTab] = useState<"all" | "mine">("all")
+  const sessionToken = useSessionToken()
+  const myBadges = useQuery(api.clan.myMemberships, sessionToken ? { sessionToken } : "skip") ?? []
+  const networkBadges = useQuery(api.clan.gallery, { limit: 60 }) ?? []
+  const clanCategories = useQuery(api.clan.listCategories, {}) ?? []
+  const clanName = (id: number) => clanCategories.find((c) => c.categoryId === id)?.name
+  const cluster = getCluster()
 
   if (!user) return null
 
@@ -85,11 +95,33 @@ export default function DashboardNFTPage() {
         </div>
 
         <div className="rounded-2xl border border-border bg-card p-5 text-center">
-          <div className="font-[family-name:var(--font-space-mono)] text-2xl font-bold text-foreground">
-            Solana
+          <div className="font-[family-name:var(--font-space-mono)] text-2xl font-bold text-foreground" data-testid="network-indicator">
+            {cluster === "mainnet-beta" ? "Mainnet" : cluster === "devnet" ? "Devnet" : "Localnet"}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">Network</div>
         </div>
+      </div>
+
+      {/* Clan Identity NFTs */}
+      <div className="mb-10" data-testid="clan-gallery">
+        <h2 className="font-[family-name:var(--font-syne)] text-lg font-bold text-foreground">
+          {activeTab === "mine" ? "Your Clan Identity NFTs" : "Clan Identity NFTs"}
+        </h2>
+        <p className="mb-5 text-xs text-muted-foreground">
+          Non-transferable Token-2022 badges for the Terra and Sylvia clans. Artwork and metadata load from IPFS.
+        </p>
+        {(activeTab === "mine" ? myBadges : networkBadges).length === 0 ? (
+          <div className="rounded-3xl border border-border bg-card p-8 text-center text-xs text-muted-foreground">
+            No Clan Identity NFTs have been minted{activeTab === "mine" ? " to your account" : ""} yet.{" "}
+            <Link href="/dashboard/clan" className="font-bold text-[#1db954] hover:underline">Open Clan Identity</Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {(activeTab === "mine" ? myBadges : networkBadges).map((b) => (
+              <ClanBadgeCard key={b.membershipPda} badge={b} clanName={clanName(b.categoryId)} />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Certificates Section */}

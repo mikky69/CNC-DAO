@@ -13,9 +13,15 @@ export type ServerEnv = {
   attestorSecretKey: string | null
   cluster: "localnet" | "devnet" | "mainnet-beta"
   rpcUrl: string
-  ipfs: { provider: "pinata"; jwt: string; gateway: string } | { provider: "disabled" }
+  /** Host (no scheme) allowed as Origin for cookie-authenticated requests, e.g. naturre.xyz. */
+  appDomain: string | null
+  ipfs:
+    | { provider: "pinata"; jwt: string; gateway: string }
+    | { provider: "kubo"; apiUrl: string; gateway: string }
+    | { provider: "disabled" }
   imageGen:
     | { provider: "openai"; apiKey: string; model: string; maxPerUserPerDay: number; costEstimateUsd: number }
+    | { provider: "template"; model: string; maxPerUserPerDay: number; costEstimateUsd: number }
     | { provider: "disabled" }
   clanArtReviewRequired: boolean
 }
@@ -52,9 +58,16 @@ export function serverEnv(): ServerEnv {
     attestorSecretKey: process.env.ATTESTOR_SECRET_KEY ?? null,
     cluster,
     rpcUrl,
+    appDomain: process.env.NATURRE_APP_DOMAIN?.replace(/^https?:\/\//, "").replace(/\/.*$/, "") || null,
     ipfs: pinataJwt
       ? { provider: "pinata", jwt: pinataJwt, gateway: process.env.PINATA_GATEWAY ?? "https://gateway.pinata.cloud" }
-      : { provider: "disabled" },
+      : process.env.IPFS_PROVIDER === "kubo"
+        ? {
+            provider: "kubo",
+            apiUrl: process.env.KUBO_API_URL ?? "http://127.0.0.1:5001",
+            gateway: process.env.IPFS_PUBLIC_GATEWAY ?? "https://ipfs.io",
+          }
+        : { provider: "disabled" },
     imageGen:
       process.env.IMAGE_PROVIDER === "openai" && openaiKey
         ? {
@@ -64,7 +77,14 @@ export function serverEnv(): ServerEnv {
             maxPerUserPerDay: Number(process.env.IMAGE_MAX_PER_USER_PER_DAY ?? 3),
             costEstimateUsd: Number(process.env.IMAGE_COST_ESTIMATE_USD ?? 0.17),
           }
-        : { provider: "disabled" },
+        : process.env.IMAGE_PROVIDER === "template"
+          ? {
+              provider: "template",
+              model: "naturre-template-variation-v1",
+              maxPerUserPerDay: Number(process.env.IMAGE_MAX_PER_USER_PER_DAY ?? 3),
+              costEstimateUsd: 0,
+            }
+          : { provider: "disabled" },
     clanArtReviewRequired: process.env.CLAN_ART_REVIEW_REQUIRED !== "false",
   }
   return cached

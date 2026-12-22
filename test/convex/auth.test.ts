@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { api } from "../../convex/_generated/api"
-import { makeT, signup } from "./setup"
+import { api, internal } from "../../convex/_generated/api"
+import { SERVER_SECRET, makeT, signup } from "./setup"
 
 describe("sessions and identity", () => {
   it("register issues an opaque session; only its hash is stored", async () => {
@@ -139,5 +139,57 @@ describe("contact messages, campaigns, hero applications", () => {
     const t = makeT()
     const s = await t.query(api.stats.get, {})
     expect(s).toMatchObject({ totalTrees: 0, countries: 0, heroes: 0 })
+  })
+})
+
+describe("short-lived access tokens (cookie session model)", () => {
+  it("exchanges a session token for an access token that authenticates queries", async () => {
+    const t = makeT()
+    const s = await signup(t)
+    const a = await t.query(api.server.issueAccessToken, { serverSecret: SERVER_SECRET, sessionToken: s.sessionToken })
+    expect(a?.accessToken).toMatch(/^at1\.[^.]+\.\d{13}\.[0-9a-f]{64}$/)
+    expect(new Date(a!.expiresAt).getTime() - Date.now()).toBeLessThanOrEqual(15 * 60 * 1000)
+    const me = await t.query(api.users.me, { sessionToken: a!.accessToken })
+    expect(me?._id).toBe(s.user._id)
+  })
+
+  it("requires the server secret and refuses to mint from an access token", async () => {
+    const t = makeT()
+    const s = await signup(t)
+    await expect(t.query(api.server.issueAccessToken, { serverSecret: "x".repeat(48), sessionToken: s.sessionToken })).rejects.toThrow(/Unauthorized/)
+    const a = await t.query(api.server.issueAccessToken, { serverSecret: SERVER_SECRET, sessionToken: s.sessionToken })
+    expect(await t.query(api.server.issueAccessToken, { serverSecret: SERVER_SECRET, sessionToken: a!.accessToken })).toBeNull()
+  })
+
+  it("rejects tampered and expired access tokens", async () => {
+    const t = makeT()
+    const s = await signup(t)
+    const a = (await t.query(api.server.issueAccessToken, { serverSecret: SERVER_SECRET, sessionToken: s.sessionToken }))!
+    const [p, id, exp, mac] = a.accessToken.split(".")
+    const flipped = mac.slice(0, -1) + (mac.endsWith("0") ? "1" : "0")
+    expect(await t.query(api.users.me, { sessionToken: `${p}.${id}.${exp}.${flipped}` })).toBeNull()
+    expect(await t.query(api.users.me, { sessionToken: `${p}.${id}.${Number(exp) + 3_600_000}.${mac}` })).toBeNull()
+    expect(await t.query(api.users.me, { sessionToken: `${p}.${id}.${Date.now() - 1000}.${mac}` })).toBeNull()
+  })
+
+  it("revoking the session revokes its access tokens", async () => {
+    const t = makeT()
+    const s = await signup(t)
+    const a = (await t.query(api.server.issueAccessToken, { serverSecret: SERVER_SECRET, sessionToken: s.sessionToken }))!
+    await t.mutation(api.users.logout, { sessionToken: s.sessionToken })
+    expect(await t.query(api.users.me, { sessionToken: a.accessToken })).toBeNull()
+  })
+})
+
+describe("operator bootstrap", () => {
+  it("promotes the first super admin once, then refuses", async () => {
+    const t = makeT()
+    const a = await signup(t, { email: "owner@example.com" })
+    const b = await signup(t, { email: "second@example.com" })
+    await t.mutation(internal.bootstrap.bootstrapSuperAdmin, { email: "Owner@Example.com" })
+    const me = await t.query(api.users.me, { sessionToken: a.sessionToken })
+    expect(me?.role).toBe("super_admin")
+    await expect(t.mutation(internal.bootstrap.bootstrapSuperAdmin, { email: "second@example.com" })).rejects.toThrow(/already exists/)
+    expect((await t.query(api.users.me, { sessionToken: b.sessionToken }))?.role).toBe("user")
   })
 })

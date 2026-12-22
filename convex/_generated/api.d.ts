@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as bootstrap from "../bootstrap.js";
 import type * as campaigns from "../campaigns.js";
 import type * as certificates from "../certificates.js";
 import type * as clan from "../clan.js";
@@ -29,6 +30,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  bootstrap: typeof bootstrap;
   campaigns: typeof campaigns;
   certificates: typeof certificates;
   clan: typeof clan;

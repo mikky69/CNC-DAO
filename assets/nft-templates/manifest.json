@@ -5,51 +5,81 @@
   "categories": {
     "1": {
       "name": "Terra",
-      "guardianTitle": "Terra Guardian",
-      "templates": [],
-      "assignmentStatus": "unassigned",
-      "approvedBy": null,
-      "approvedAt": null,
-      "styleNotes": null
+      "guardianTitle": "Guardian of the Earth",
+      "templates": [
+        {
+          "file": "Pasted image.png",
+          "sha256": "9d35392181a281fd1026e65032d3a5604c8db3d80f382a17ea01757bd9f09c69",
+          "contentType": "image/png"
+        }
+      ],
+      "assignmentStatus": "approved",
+      "approvedBy": "Project owner (written instruction: Terra = male artwork)",
+      "approvedAt": "2026-12-21",
+      "styleNotes": "Male guardian with long locs and beaded hair, glowing green markings and green energy in his hands, forest and waterfall setting."
     },
     "2": {
-      "name": "Sylva",
-      "guardianTitle": "Sylva Guardian",
-      "templates": [],
-      "assignmentStatus": "unassigned",
-      "approvedBy": null,
-      "approvedAt": null,
-      "styleNotes": null
+      "name": "Sylvia",
+      "guardianTitle": "Guardian of the Forest",
+      "templates": [
+        {
+          "file": "Pasted image (2).png",
+          "sha256": "3358f315c5a870f9e33f0cd67457291be46d9ff95d5cc424a594552945e44842",
+          "contentType": "image/png"
+        }
+      ],
+      "assignmentStatus": "approved",
+      "approvedBy": "Project owner (written instruction: Sylvia = female artwork)",
+      "approvedAt": "2026-12-21",
+      "styleNotes": "Female guardian with a golden sun crown and green-gold armour with glowing runes, stone circle at dusk. The source image carries a small '008' mark bottom-left."
     }
   },
-  "unassignedSources": [
+  "separateCharacters": {
+    "Solara": {
+      "status": "not_a_clan_identity_category",
+      "note": "Solara artwork is a separate character set. It is not treated as a Clan Identity category unless the owner approves it.",
+      "files": [
+        {
+          "file": "01_solara-standing-with-one-hand-ex.webp",
+          "sha256": "aef91d350ee6f97f8b8b13ccbb8ef4f41174f3b052729dbcc917e90cbede27f4"
+        },
+        {
+          "file": "02_solara-floating-slightly-above-t.webp",
+          "sha256": "6f1ea58925cb9ab297bfd8afba6a27e0a54b225decce29a22396995bd712c157"
+        },
+        {
+          "file": "03_solara-in-a-defensive-battle-rea.webp",
+          "sha256": "7de97e7f0440418cc6ec8829aa08e5ef5fa3c501b44f219bb3f8be6bf02502a6"
+        },
+        {
+          "file": "04_solara-standing-with-his-hands-s.webp",
+          "sha256": "3a6ae71dde0b7147a32f1bca924985d57de32852a2e6bd96f80f6176291110b2"
+        },
+        {
+          "file": "05_solara-standing-in-a-wide-powerf.webp",
+          "sha256": "ac8a17598678d7ad6aae7154c75ee913fb2cb8731adef4fbdf5979f6fcb29cda"
+        }
+      ],
+      "promptLog": {
+        "file": "index.csv",
+        "sha256": "905ad9fc44eaa48619ba167932cc929b368cdad163a6d7c30924a7a1d953544b"
+      }
+    }
+  },
+  "assignedSources": [
     {
       "file": "Pasted image.png",
       "sha256": "9d35392181a281fd1026e65032d3a5604c8db3d80f382a17ea01757bd9f09c69",
       "contentType": "image/png",
       "observed": "Male guardian figure in a green forest setting (unlabelled).",
-      "candidateFor": null
+      "assignedTo": "1 (Terra)"
     },
     {
       "file": "Pasted image (2).png",
       "sha256": "3358f315c5a870f9e33f0cd67457291be46d9ff95d5cc424a594552945e44842",
       "contentType": "image/png",
       "observed": "Woman with a sun crown in a stone circle (unlabelled).",
-      "candidateFor": null
+      "assignedTo": "2 (Sylvia)"
     }
-  ],
-  "separateCharacters": {
-    "Solara": {
-      "status": "not_a_clan_identity_category",
-      "note": "Solara artwork is a separate character set. It is not treated as a Clan Identity category unless the owner approves it.",
-      "files": [
-        { "file": "01_solara-standing-with-one-hand-ex.webp", "sha256": "aef91d350ee6f97f8b8b13ccbb8ef4f41174f3b052729dbcc917e90cbede27f4" },
-        { "file": "02_solara-floating-slightly-above-t.webp", "sha256": "6f1ea58925cb9ab297bfd8afba6a27e0a54b225decce29a22396995bd712c157" },
-        { "file": "03_solara-in-a-defensive-battle-rea.webp", "sha256": "7de97e7f0440418cc6ec8829aa08e5ef5fa3c501b44f219bb3f8be6bf02502a6" },
-        { "file": "04_solara-standing-with-his-hands-s.webp", "sha256": "3a6ae71dde0b7147a32f1bca924985d57de32852a2e6bd96f80f6176291110b2" },
-        { "file": "05_solara-standing-in-a-wide-powerf.webp", "sha256": "ac8a17598678d7ad6aae7154c75ee913fb2cb8731adef4fbdf5979f6fcb29cda" }
-      ],
-      "promptLog": { "file": "index.csv", "sha256": "905ad9fc44eaa48619ba167932cc929b368cdad163a6d7c30924a7a1d953544b" }
-    }
-  }
+  ]
 }

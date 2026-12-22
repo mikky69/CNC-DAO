@@ -8,7 +8,7 @@
 import { v, ConvexError } from "convex/values"
 import { mutation, query } from "./_generated/server"
 import type { Id } from "./_generated/dataModel"
-import { assertServerSecret, audit, getViewer } from "./lib/auth"
+import { assertServerSecret, audit, getViewer, issueAccessToken as issueAccessTokenFor, toPrivateUser } from "./lib/auth"
 
 export const resolveSession = query({
   args: { serverSecret: v.string(), sessionToken: v.string() },
@@ -28,6 +28,22 @@ export const resolveSession = query({
       wallet: active?.wallet ?? null,
       accountHash: viewer.user.accountHash ?? null,
     }
+  },
+})
+
+/**
+ * Exchanges the cookie-held session token for a short-lived access token that
+ * browser code may hold in memory. Called only by the Next.js server.
+ */
+export const issueAccessToken = query({
+  args: { serverSecret: v.string(), sessionToken: v.string() },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret)
+    if (args.sessionToken.startsWith("at1.")) return null // only real session tokens may mint access tokens
+    const viewer = await getViewer(ctx, args.sessionToken)
+    if (!viewer) return null
+    const token = await issueAccessTokenFor(viewer.session._id, viewer.session.expiresAt)
+    return { ...token, user: toPrivateUser(viewer.user) }
   },
 })
 

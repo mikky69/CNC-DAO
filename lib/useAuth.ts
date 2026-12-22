@@ -6,16 +6,19 @@ import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import {
   SESSION_EVENT,
+  authFetch,
   clearSession,
   getMockUser,
+  getSessionStatus,
   getSessionToken,
   setMockUser,
   setSession,
   toSessionUser,
   type MockUser,
+  type SessionStatus,
 } from "@/lib/mockAuth"
 
-/** The current Convex session token (re-renders on login/logout). */
+/** The current short-lived access token, from memory (re-renders on login/logout/refresh). */
 export function useSessionToken(): string | null {
   const [token, setToken] = useState<string | null>(() => getSessionToken())
   useEffect(() => {
@@ -42,10 +45,10 @@ export function useGoogleSessionBridge() {
   useEffect(() => {
     if (status !== "authenticated" || !googleSession?.user?.email || token || inFlight.current) return
     inFlight.current = true
-    fetch("/api/auth/convex-session", { method: "POST" })
-      .then(async (r) => (r.ok ? ((await r.json()) as { sessionToken: string }) : null))
+    authFetch("/api/auth/convex-session")
+      .then(async (r) => (r.ok ? await r.json() : null))
       .then((res) => {
-        if (res?.sessionToken) setSession(res.sessionToken)
+        if (res?.accessToken) setSession(res)
       })
       .catch(() => {})
       .finally(() => {
@@ -54,11 +57,23 @@ export function useGoogleSessionBridge() {
   }, [status, googleSession, token])
 }
 
-/** True while a session token exists (or Google auth is still resolving, to avoid redirect flicker). */
+export function useSessionStatus(): SessionStatus {
+  const [s, setS] = useState<SessionStatus>(() => getSessionStatus())
+  useEffect(() => {
+    const refresh = () => setS(getSessionStatus())
+    refresh()
+    window.addEventListener(SESSION_EVENT, refresh)
+    return () => window.removeEventListener(SESSION_EVENT, refresh)
+  }, [])
+  return s
+}
+
+/** True while a session exists (or is still being restored from the cookie, to avoid redirect flicker). */
 export function useIsAuthenticated() {
   const { status } = useSession()
   const token = useSessionToken()
-  if (status === "loading") return true
+  const session = useSessionStatus()
+  if (status === "loading" || session === "loading") return true
   if (status === "authenticated" && !token) return true // bridge in progress
   return Boolean(token)
 }

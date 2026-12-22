@@ -3,9 +3,7 @@
 import { useEffect } from "react"
 import { usePathname } from "next/navigation"
 import { useSession, signOut } from "next-auth/react"
-import { useMutation } from "convex/react"
-import { api } from "@/convex/_generated/api"
-import { clearSession, getSessionToken } from "@/lib/mockAuth"
+import { logoutSession } from "@/lib/mockAuth"
 
 /**
  * Logs the user out whenever the app routes to the landing page (/).
@@ -15,18 +13,14 @@ import { clearSession, getSessionToken } from "@/lib/mockAuth"
 export function AutoLogout() {
   const pathname = usePathname()
   const { data: googleSession, status } = useSession()
-  const logout = useMutation(api.users.logout)
 
   useEffect(() => {
     if (pathname !== "/") return
     if (status === "loading") return
-    const token = getSessionToken()
-    if (token) {
-      logout({ sessionToken: token }).catch(() => {})
-      clearSession()
-    }
+    // Revokes the cookie session server-side (no-op without one).
+    void logoutSession()
     if (googleSession) signOut({ callbackUrl: "/" })
-  }, [pathname, status, googleSession, logout])
+  }, [pathname, status, googleSession])
 
   return null
 }

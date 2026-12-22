@@ -4,11 +4,9 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useSession, signOut } from "next-auth/react"
-import { useMutation } from "convex/react"
-import { api } from "@/convex/_generated/api"
-import { useSessionUser } from "@/lib/useAuth"
+import { useSessionStatus, useSessionUser } from "@/lib/useAuth"
 import {
-  getSessionToken,
+  logoutSession,
   disconnectMockWallet,
   roleLabels,
   type UserRole,
@@ -187,21 +185,21 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const pathname = usePathname()
   const router = useRouter()
-  const logout = useMutation(api.users.logout)
+  const sessionStatus = useSessionStatus()
 
   // Auto-logout: only redirect home if we are certain the user is unauthenticated
   // and NextAuth has finished checking its session.
   useEffect(() => {
-    if (googleStatus === "loading") return
+    if (googleStatus === "loading" || sessionStatus === "loading") return
     if (user === null && !googleSession?.user) {
       router.replace("/")
     }
-  }, [user, googleSession, googleStatus, router])
+  }, [user, googleSession, googleStatus, sessionStatus, router])
 
   // Google sign-ins are exchanged for a Convex session by <GoogleSessionBridge />
   // (server-verified email); nothing is created from client-supplied data.
 
-  if (googleStatus === "loading" || (!user && googleSession?.user)) {
+  if (googleStatus === "loading" || (sessionStatus === "loading" && !user) || (!user && googleSession?.user)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-3">
@@ -218,8 +216,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const walletConnected = Boolean(user?.walletAddress)
 
   function revoke() {
-    const token = getSessionToken()
-    if (token) logout({ sessionToken: token }).catch(() => {})
+    void logoutSession()
   }
 
   function handleLogout() {

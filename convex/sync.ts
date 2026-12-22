@@ -649,6 +649,9 @@ export const applySnapshot = mutation({
           .first()
         if (!c) return { result: "missing_offchain" as const }
         await ctx.db.patch(c._id, {
+          ...(typeof d.name === "string" && d.name ? { name: d.name } : {}),
+          ...(typeof d.symbol === "string" && d.symbol ? { symbol: d.symbol } : {}),
+          ...(typeof d.guardianTitle === "string" ? { guardianTitle: d.guardianTitle } : {}),
           enabled: Boolean(d.enabled),
           minted: Number(d.minted),
           maxSupply: Number(d.maxSupply),

@@ -61,7 +61,7 @@ export function route(handler: (req: Request, env: ServerEnv) => Promise<unknown
     }
     try {
       const body = await handler(req, env)
-      return NextResponse.json(body)
+      return body instanceof NextResponse ? body : NextResponse.json(body)
     } catch (e: any) {
       if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status })
       if (e instanceof ChainRuleError) return NextResponse.json({ error: e.message, code: "chain_rule" }, { status: 409 })

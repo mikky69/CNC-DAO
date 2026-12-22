@@ -20,8 +20,10 @@ describe("PersonaCard Component (Integration Tests)", () => {
   })
 
   it("renders the profile card from the server-issued session", () => {
-    setSession("b".repeat(64), {
-      _id: "user_1", walletAddress: "SolanaWalletABC", role: "user", displayName: null, bio: null, avatar: null, joinedAt: new Date().toISOString(),
+    setSession({
+      accessToken: "at1.s.1.m",
+      expiresAt: new Date(Date.now() + 9e5).toISOString(),
+      user: { _id: "user_1", walletAddress: "SolanaWalletABC", role: "user", displayName: null, bio: null, avatar: null, joinedAt: new Date().toISOString() },
     })
     render(<PersonaCard />)
     expect(screen.getByText("SolanaWalletABC")).toBeInTheDocument()

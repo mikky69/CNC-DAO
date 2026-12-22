@@ -1,0 +1,573 @@
+{
+  "cluster": "localnet",
+  "rpc": "http://127.0.0.1:8899",
+  "measuredAt": "2026-12-22T09:07:13.507Z",
+  "liveLamportsPerByte": 2575,
+  "summary": [
+    {
+      "action": "approveValidator",
+      "feeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 16449,
+      "accountsCreated": [
+        {
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 208
+        }
+      ],
+      "rentLiveLamports": 865200,
+      "rentChargedLamports": 2338560,
+      "totalLiveLamports": 870200
+    },
+    {
+      "action": "clanMint",
+      "feeLamports": 10000,
+      "priorityFeeLamports": 0,
+      "signatures": 2,
+      "computeUnits": 179885,
+      "accountsCreated": [
+        {
+          "owner": "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ",
+          "dataLen": 454
+        },
+        {
+          "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "dataLen": 174
+        },
+        {
+          "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "dataLen": 515
+        }
+      ],
+      "rentLiveLamports": 3932025,
+      "rentChargedLamports": 10683600,
+      "totalLiveLamports": 3942025
+    },
+    {
+      "action": "submitTree",
+      "feeLamports": 10000,
+      "priorityFeeLamports": 0,
+      "signatures": 2,
+      "computeUnits": 42827,
+      "accountsCreated": [
+        {
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 94
+        },
+        {
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 425
+        },
+        {
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 41
+        }
+      ],
+      "rentLiveLamports": 2430800,
+      "rentChargedLamports": 6570240,
+      "totalLiveLamports": 2440800
+    },
+    {
+      "action": "reviewTree",
+      "feeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 27547,
+      "accountsCreated": [
+        {
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 146
+        }
+      ],
+      "rentLiveLamports": 705550,
+      "rentChargedLamports": 1907040,
+      "totalLiveLamports": 710550
+    },
+    {
+      "action": "certificateMint",
+      "feeLamports": 15000,
+      "priorityFeeLamports": 0,
+      "signatures": 3,
+      "computeUnits": 78544,
+      "accountsCreated": [
+        {
+          "owner": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+          "dataLen": 390
+        },
+        {
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 516
+        }
+      ],
+      "rentLiveLamports": 2992150,
+      "rentChargedLamports": 9587520,
+      "totalLiveLamports": 3007150
+    },
+    {
+      "action": "certificateTransfer",
+      "feeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 6838,
+      "accountsCreated": [],
+      "rentLiveLamports": 0,
+      "rentChargedLamports": 0,
+      "totalLiveLamports": 5000
+    },
+    {
+      "action": "lifecycle:active→at_risk",
+      "feeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 27403,
+      "accountsCreated": [
+        {
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 162
+        }
+      ],
+      "rentLiveLamports": 746750,
+      "rentChargedLamports": 2018400,
+      "totalLiveLamports": 751750
+    },
+    {
+      "action": "lifecycle:at_risk→active",
+      "feeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 25902,
+      "accountsCreated": [
+        {
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 162
+        }
+      ],
+      "rentLiveLamports": 746750,
+      "rentChargedLamports": 2018400,
+      "totalLiveLamports": 751750
+    },
+    {
+      "action": "lifecycle:active→revoked",
+      "feeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 25933,
+      "accountsCreated": [
+        {
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 162
+        }
+      ],
+      "rentLiveLamports": 746750,
+      "rentChargedLamports": 2018400,
+      "totalLiveLamports": 751750
+    },
+    {
+      "action": "lifecycle:revoked→restored",
+      "feeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 25908,
+      "accountsCreated": [
+        {
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 162
+        }
+      ],
+      "rentLiveLamports": 746750,
+      "rentChargedLamports": 2018400,
+      "totalLiveLamports": 751750
+    },
+    {
+      "action": "membership:revoke",
+      "feeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 20704,
+      "accountsCreated": [
+        {
+          "owner": "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ",
+          "dataLen": 129
+        }
+      ],
+      "rentLiveLamports": 661775,
+      "rentChargedLamports": 1788720,
+      "totalLiveLamports": 666775
+    },
+    {
+      "action": "membership:restore",
+      "feeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 23702,
+      "accountsCreated": [
+        {
+          "owner": "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ",
+          "dataLen": 129
+        }
+      ],
+      "rentLiveLamports": 661775,
+      "rentChargedLamports": 1788720,
+      "totalLiveLamports": 666775
+    }
+  ],
+  "transactions": [
+    {
+      "label": "approveValidator:heroA",
+      "signature": "5Ubv9Fe3TbC5tMhbRtdjfdayC7VctkjvHEbztwn7aKxng1ptCxzn4Srb3RPGitw7cbD17Z8GapqoPgmhtrz3hCfV",
+      "slot": 908,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 16449,
+      "created": [
+        {
+          "address": "9t9iwt5FzQvn1d5G5mCnUYPwSD1FtgxGKY6yc8JYiVxi",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 208,
+          "rentCharged": 2338560,
+          "rentLive": 865200
+        }
+      ],
+      "rentChargedLamports": 2338560,
+      "rentLiveLamports": 865200
+    },
+    {
+      "label": "approveValidator:heroB",
+      "signature": "4M3fpeZDqWQzQ2u9Zvx4bC1ba2VuChGRwqvdS5sex9pRjLSzgbFGdwZ17VbBwbvTcnvWh842b4eL8SLwXhBgopof",
+      "slot": 910,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 17949,
+      "created": [
+        {
+          "address": "9D3buohmWLnS4cDzp32YGKLmZkaS7FiXJuGShtf2AKcM",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 208,
+          "rentCharged": 2338560,
+          "rentLive": 865200
+        }
+      ],
+      "rentChargedLamports": 2338560,
+      "rentLiveLamports": 865200
+    },
+    {
+      "label": "clanMint:Terra",
+      "signature": "N1D7BkpKkF7QxsMvhihfjq3qUwref2koYDAmrAGNr5ATzbQfHrschC1MhB7nwV7zb88VBfMJzzPH129Sr1Wg2FM",
+      "slot": 3857,
+      "feeLamports": 10000,
+      "baseFeeLamports": 10000,
+      "priorityFeeLamports": 0,
+      "signatures": 2,
+      "computeUnits": 179885,
+      "created": [
+        {
+          "address": "2h1ohmuYGCAaS7mPUAPnq3UNzd3SpbTJoqwXcYXhpn4F",
+          "owner": "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ",
+          "dataLen": 454,
+          "rentCharged": 4050720,
+          "rentLive": 1498650
+        },
+        {
+          "address": "DenkQ8rFWxYHu9ezNYxeWrsBsLmVp2zxZxdYUkttJXEH",
+          "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "dataLen": 174,
+          "rentCharged": 2101920,
+          "rentLive": 777650
+        },
+        {
+          "address": "HBohCnDG1hkZLf5yNXRdsriiPckRAs6UgqchgJwmZWPP",
+          "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "dataLen": 515,
+          "rentCharged": 4530960,
+          "rentLive": 1655725
+        }
+      ],
+      "rentChargedLamports": 10683600,
+      "rentLiveLamports": 3932025
+    },
+    {
+      "label": "clanMint:Sylvia",
+      "signature": "3amK5iAee8AvUyt9vqDpKgE8KydEhWJKzFaixt4FtFXPd5exVe8eeZkVto2tua1wg7vTq5uPCLdLb85VXzPL7mSN",
+      "slot": 3924,
+      "feeLamports": 10000,
+      "baseFeeLamports": 10000,
+      "priorityFeeLamports": 0,
+      "signatures": 2,
+      "computeUnits": 181677,
+      "created": [
+        {
+          "address": "3BCw2h3X1Ep6FJ4tngqzeEGJvS4nK7hirixBEQNanFZi",
+          "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "dataLen": 174,
+          "rentCharged": 2101920,
+          "rentLive": 777650
+        },
+        {
+          "address": "GGx3ogF2LEASB2SQfbhAxKduRCgy4ibpyk9WzppaHVh2",
+          "owner": "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ",
+          "dataLen": 454,
+          "rentCharged": 4050720,
+          "rentLive": 1498650
+        },
+        {
+          "address": "Hm2RaDzm1PquTZEdwPHxfhgeztC8MHdWyiovAV9BCFbk",
+          "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "dataLen": 517,
+          "rentCharged": 4544880,
+          "rentLive": 1660875
+        }
+      ],
+      "rentChargedLamports": 10697520,
+      "rentLiveLamports": 3937175
+    },
+    {
+      "label": "submitTree",
+      "signature": "4HTW4bScGheg5Kc2PmSZHArMbGKxbGJfXxXvZXXF9fkhkf5L5iVFFYLfyuH6X8W8w33wJSTvobR7BnpTRVGwCjaf",
+      "slot": 3985,
+      "feeLamports": 10000,
+      "baseFeeLamports": 10000,
+      "priorityFeeLamports": 0,
+      "signatures": 2,
+      "computeUnits": 42827,
+      "created": [
+        {
+          "address": "48P67HTubAGSNsRX1R8i7fvbHLaykwNY6K3hAq7yrocJ",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 94,
+          "rentCharged": 1545120,
+          "rentLive": 571650
+        },
+        {
+          "address": "Cn5WGRS1C8V55s7SJNXUsro95ekieZrv7rKBtCCrdRoV",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 425,
+          "rentCharged": 3848880,
+          "rentLive": 1423975
+        },
+        {
+          "address": "GZXV3LrJdr6db3ipvNwdmuGRZpX2qiUg2mYUE9R6hz8T",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 41,
+          "rentCharged": 1176240,
+          "rentLive": 435175
+        }
+      ],
+      "rentChargedLamports": 6570240,
+      "rentLiveLamports": 2430800
+    },
+    {
+      "label": "reviewTree:heroA",
+      "signature": "q5qFjgD2i8k1FtHthTgsAHC5sNkiM49baUNvqSLQwt5VUJiXRm85oap7WWnKo9Uugmrq2GGGBcfX2tg5dnTmenA",
+      "slot": 4161,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 27547,
+      "created": [
+        {
+          "address": "8Qkpvy6gTUZraLAB8FZmJiJarvHEvhDLN7d3aoUtJDyM",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 146,
+          "rentCharged": 1907040,
+          "rentLive": 705550
+        }
+      ],
+      "rentChargedLamports": 1907040,
+      "rentLiveLamports": 705550
+    },
+    {
+      "label": "reviewTree:heroB",
+      "signature": "2zewXxxobZ1LzKcmDG32FvCqFX5bwxXqVVCKHn3rd9BWkwkbMgmAH11VwPSzTDTWKNScpx5hNu6z3k95o9rfjU8V",
+      "slot": 4323,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 29436,
+      "created": [
+        {
+          "address": "8dprf8kSMJfQzdSE2FRJno64L5sCfCZojJoEVJvNfLG7",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 146,
+          "rentCharged": 1907040,
+          "rentLive": 705550
+        }
+      ],
+      "rentChargedLamports": 1907040,
+      "rentLiveLamports": 705550
+    },
+    {
+      "label": "certificateMint",
+      "signature": "4CjHtr5o8CHajaUmyvkDcqWJA8rbEbEREQ2uqf5HyxHVeRuioaoFNHGRScNXhbKhnRUmZwYyXbKSfDR3jncAFDBp",
+      "slot": 4361,
+      "feeLamports": 15000,
+      "baseFeeLamports": 15000,
+      "priorityFeeLamports": 0,
+      "signatures": 3,
+      "computeUnits": 78544,
+      "created": [
+        {
+          "address": "AU3CMmBhrMxM6NzQo7j7Sb3C8t7KmM8mVabupu4mSEic",
+          "owner": "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d",
+          "dataLen": 390,
+          "rentCharged": 5105280,
+          "rentLive": 1333850
+        },
+        {
+          "address": "96Z6WRDY5cFBKcQDL5jRvkekejxuL2FT7JcrzyQxuncp",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 516,
+          "rentCharged": 4482240,
+          "rentLive": 1658300
+        }
+      ],
+      "rentChargedLamports": 9587520,
+      "rentLiveLamports": 2992150
+    },
+    {
+      "label": "certificateTransfer",
+      "signature": "xosW8rpgtc7RGwfJ62iLLmf2knqEvk6LYSW55aKXgL39pvkRbPsXRKLx8Rs3ctSr5YuQg9GAGdkVj9QJCPevm24",
+      "slot": 4411,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 6838,
+      "created": [],
+      "rentChargedLamports": 0,
+      "rentLiveLamports": 0
+    },
+    {
+      "label": "lifecycle:active→at_risk",
+      "signature": "2Lqoww38yiQFzNqkkP3Bmv3BanXzsYA86bZFjX9tsJMpsmTvnEBW4peRDXPBXJV7VchpV1fpZEJzHPj7eq5WG8kb",
+      "slot": 4522,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 27403,
+      "created": [
+        {
+          "address": "Eywd6r1eZsC8qUx6ncUu15NkDSYeg7mrWieDi2ZwGt5f",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 162,
+          "rentCharged": 2018400,
+          "rentLive": 746750
+        }
+      ],
+      "rentChargedLamports": 2018400,
+      "rentLiveLamports": 746750
+    },
+    {
+      "label": "lifecycle:at_risk→active",
+      "signature": "2vnqRBBHu7WbrTrja448bNeuqhUNKUVjCQmEeRiSjG2coRXbmouRzrfni3EPn766K1z4jxbgrCFVFbpDtCoyDGCF",
+      "slot": 4526,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 25902,
+      "created": [
+        {
+          "address": "5XKhHceoM1h8pag9QufS9NEygajVB2N62K1fC3MFbUmy",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 162,
+          "rentCharged": 2018400,
+          "rentLive": 746750
+        }
+      ],
+      "rentChargedLamports": 2018400,
+      "rentLiveLamports": 746750
+    },
+    {
+      "label": "lifecycle:active→revoked",
+      "signature": "2nMpd96YdDB3AGdA9rA3qBzEkWZaDBFuNqgdLtJuGgFkHmiixs6nm8cywaBgEVwLTPSoz6UMvfbkv8NdQjDfz6su",
+      "slot": 4531,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 25933,
+      "created": [
+        {
+          "address": "3JmUdRzQJqAs6u7ADuR4YiFD9MDTggR5pTLu788qzCxX",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 162,
+          "rentCharged": 2018400,
+          "rentLive": 746750
+        }
+      ],
+      "rentChargedLamports": 2018400,
+      "rentLiveLamports": 746750
+    },
+    {
+      "label": "lifecycle:revoked→restored",
+      "signature": "VBhQ7j7XB3SASH2eoHbNqFzWqcyh2eLLN2hAfFjjxhB477uBqyfJ7ewLiym7KjfLiHvbtzwnNDJpyU3BeNNYLNS",
+      "slot": 4534,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 25908,
+      "created": [
+        {
+          "address": "F3facLjjGaPWeYwu8tMjo59N1wwuFzQdVmgfvmefbbnM",
+          "owner": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+          "dataLen": 162,
+          "rentCharged": 2018400,
+          "rentLive": 746750
+        }
+      ],
+      "rentChargedLamports": 2018400,
+      "rentLiveLamports": 746750
+    },
+    {
+      "label": "membership:revoke",
+      "signature": "5SSvNoDAtp2WMMZ2YQeVvMNQmoXRv6UsQaLtRSCQh9ZvTzMNLdwtMZuoULYuHZmCJpRpZzP8kosizqm41XFZnM7",
+      "slot": 5187,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 20704,
+      "created": [
+        {
+          "address": "BHBpiMUQfWBUqn2Qr5x23DXpaVJ8v39pygdABjXm3zzY",
+          "owner": "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ",
+          "dataLen": 129,
+          "rentCharged": 1788720,
+          "rentLive": 661775
+        }
+      ],
+      "rentChargedLamports": 1788720,
+      "rentLiveLamports": 661775
+    },
+    {
+      "label": "membership:restore",
+      "signature": "4XAio99qGTXaRnbPbyZsRiQAcY4Kx62gUpg8Di3gWYaS9K4tipNvmDBhszDknaiuRVZ26sDoJvTPhL13GKGPBRV8",
+      "slot": 5223,
+      "feeLamports": 5000,
+      "baseFeeLamports": 5000,
+      "priorityFeeLamports": 0,
+      "signatures": 1,
+      "computeUnits": 23702,
+      "created": [
+        {
+          "address": "F6EjxYV7KB5LS3BfPpwF3X8GobcrWKbuDRHAtKkdYxZ1",
+          "owner": "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ",
+          "dataLen": 129,
+          "rentCharged": 1788720,
+          "rentLive": 661775
+        }
+      ],
+      "rentChargedLamports": 1788720,
+      "rentLiveLamports": 661775
+    }
+  ]
+}

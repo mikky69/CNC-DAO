@@ -8,8 +8,8 @@ import { useServerTx } from "@/lib/useServerTx"
 import { naturreApi } from "@/lib/solana/client"
 import { explorerUrl } from "@/lib/solana/config"
 import { WalletLinkCard } from "@/components/WalletLinkCard"
-
-const ipfsGateway = (uri: string) => uri.replace(/^ipfs:\/\//, "https://gateway.pinata.cloud/ipfs/")
+import { ClanBadgeCard, ClanCollectionArt } from "@/components/ClanBadgeCard"
+import { ipfsUrl } from "@/lib/ipfs"
 
 const JOB_LABEL: Record<string, string> = {
   queued: "Queued",
@@ -64,25 +64,10 @@ export default function ClanIdentityPage() {
       {memberships.length > 0 && (
         <section>
           <h2 className="mb-3 text-lg font-bold text-foreground">Your Clan Identities</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {memberships.map((m) => {
-              const c = categories.find((x) => x.categoryId === m.categoryId)
-              return (
-                <div key={m.membershipPda} className="rounded-3xl border border-border bg-card p-5">
-                  <div className="text-sm font-bold text-foreground">
-                    {c?.name ?? `Clan ${m.categoryId}`} #{String(m.serial).padStart(4, "0")}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    Status: <span className={m.status === "revoked" ? "text-red-500" : "text-[#1db954]"}>{m.status}</span>
-                  </div>
-                  {m.mint && (
-                    <a className="mt-2 block text-xs text-[#1db954] hover:underline" href={explorerUrl("address", m.mint)} target="_blank" rel="noopener noreferrer">
-                      Verify badge on Solana Explorer →
-                    </a>
-                  )}
-                </div>
-              )
-            })}
+          <div className="grid gap-4 sm:grid-cols-3">
+            {memberships.map((m) => (
+              <ClanBadgeCard key={m.membershipPda} badge={m} clanName={categories.find((x) => x.categoryId === m.categoryId)?.name} />
+            ))}
           </div>
         </section>
       )}
@@ -97,7 +82,8 @@ export default function ClanIdentityPage() {
               const held = memberships.some((m) => m.categoryId === c.categoryId)
               const active = jobs.find((j) => j.categoryId === c.categoryId && !["failed", "rejected", "minted"].includes(j.status))
               return (
-                <div key={c.categoryId} className="rounded-3xl border border-border bg-card p-5">
+                <div key={c.categoryId} className="rounded-3xl border border-border bg-card p-5" data-testid={`clan-card-${c.name.toLowerCase()}`}>
+                  {c.collectionUri && <ClanCollectionArt collectionUri={c.collectionUri} name={c.name} />}
                   <div className="flex items-center justify-between">
                     <div className="text-base font-bold text-foreground">{c.name}</div>
                     <span className="text-xs text-muted-foreground">{c.guardianTitle}</span>
@@ -139,7 +125,7 @@ export default function ClanIdentityPage() {
             {jobs.map((j) => (
               <div key={j._id} className="rounded-3xl border border-border bg-card p-4">
                 {j.imageCid ? (
-                  <img src={ipfsGateway(`ipfs://${j.imageCid}`)} alt={`${j.character} artwork`} className="mb-3 aspect-square w-full rounded-2xl object-cover" />
+                  <img src={ipfsUrl(j.imageCid) ?? undefined} alt={`${j.character} artwork`} className="mb-3 aspect-square w-full rounded-2xl object-cover" />
                 ) : (
                   <div className="mb-3 flex aspect-square w-full items-center justify-center rounded-2xl bg-muted text-xs text-muted-foreground">No image</div>
                 )}

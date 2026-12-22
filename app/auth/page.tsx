@@ -2,13 +2,11 @@
 
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { useMutation } from "convex/react"
 import { ConvexError } from "convex/values"
-import { api } from "@/convex/_generated/api"
 import { Header } from "@/components/Header"
 import { Footer } from "@/components/Footer"
 import { Reveal } from "@/components/Reveal"
-import { setSession } from "@/lib/mockAuth"
+import { authFetch, setSession } from "@/lib/mockAuth"
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui"
 import { WalletRedirect } from "@/components/WalletRedirect"
 import { Eye, EyeOff, AlertCircle, CheckCircle } from "lucide-react"
@@ -25,9 +23,6 @@ export default function AuthPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [convexReady, setConvexReady] = useState(true)
 
-  const registerMutation = useMutation(api.users.register)
-  const loginMutation = useMutation(api.users.login)
-
   useEffect(() => {
     if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
       setConvexReady(false)
@@ -41,20 +36,18 @@ export default function AuthPage() {
     setLoading(true)
 
     try {
-      const result =
-        mode === "register"
-          ? await registerMutation({
-              email,
-              password,
-              name: name || undefined,
-            })
-          : await loginMutation({ email, password })
-
-      if ("error" in result) {
-        setError(result.error)
+      // Session cookie is set by the server (httpOnly); the page only gets a short-lived access token.
+      const r = await authFetch(mode === "register" ? "/api/auth/register" : "/api/auth/login", {
+        email,
+        password,
+        ...(mode === "register" ? { name: name || undefined } : {}),
+      })
+      const result = await r.json().catch(() => ({ error: "Unexpected server response" }))
+      if (!r.ok || "error" in result) {
+        setError(typeof result.error === "string" ? result.error : "Sign-in failed")
         return
       }
-      setSession(result.sessionToken, result.user)
+      setSession(result)
       setSuccess(
         mode === "login"
           ? "Login successful! Redirecting to dashboard..."

@@ -1,5 +1,6 @@
 import "../guard"
 import type { ServerEnv } from "../env"
+import { TemplateVariationProvider } from "./template"
 
 export type GenerationRequest = {
   prompt: string
@@ -8,18 +9,25 @@ export type GenerationRequest = {
   size: "1024x1024"
 }
 
-export type GenerationResult = { bytes: Uint8Array; contentType: "image/png"; provider: string; model: string }
+export type GenerationResult = {
+  bytes: Uint8Array
+  contentType: "image/png"
+  provider: string
+  model: string
+  /** Traits actually realised in the image, when a provider cannot realise every requested trait. */
+  appliedTraits?: Record<string, string>
+}
 
 export interface ImageProvider {
   readonly name: string
   readonly model: string
   readonly enabled: boolean
-  generate(req: GenerationRequest): Promise<GenerationResult>
+  generate(req: GenerationRequest & { traits?: Record<string, string>; seed?: Uint8Array }): Promise<GenerationResult>
 }
 
 export class ImageGenDisabledError extends Error {
   constructor() {
-    super("Artwork generation is not configured (set IMAGE_PROVIDER=openai and OPENAI_API_KEY).")
+    super("Artwork generation is not configured (set IMAGE_PROVIDER=template, or IMAGE_PROVIDER=openai with OPENAI_API_KEY).")
   }
 }
 
@@ -63,7 +71,9 @@ export class OpenAIImageProvider implements ImageProvider {
 }
 
 export function imageProvider(env: ServerEnv): ImageProvider {
-  return env.imageGen.provider === "openai" ? new OpenAIImageProvider(env.imageGen.apiKey, env.imageGen.model) : new DisabledImageProvider()
+  if (env.imageGen.provider === "openai") return new OpenAIImageProvider(env.imageGen.apiKey, env.imageGen.model)
+  if (env.imageGen.provider === "template") return new TemplateVariationProvider()
+  return new DisabledImageProvider()
 }
 
 /** Basic output validation before anything is pinned. */

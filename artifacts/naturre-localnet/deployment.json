@@ -1,0 +1,53 @@
+{
+  "init": {
+    "cluster": "localnet",
+    "rpc": "http://127.0.0.1:8899",
+    "genesis": "2JbN9waYZQEnTGRGhBDKVeRx1rhN6oydamBGzCceFBbb",
+    "at": "2026-12-22T08:11:34.551Z",
+    "deployer": "2tQFFHUYGGvWWD4Me8oHSqQFAfSVDQG3Se726XgzXwVs",
+    "attestor": "CtQAgkRjTivtfstVKp4ejw8CZoraV2X5xdwW1wuVxtdy",
+    "programs": {
+      "naturre": "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp",
+      "naturre_clan": "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ"
+    },
+    "signatures": {
+      "initializeClan": "3qKBMc3uo2eDRJiwJ1R1FX5hEqDgU5w27ujLX7pqe1ukuxRHfMAUPtwKVAxWTruPZtms6kWsZzjLysocR6mbfBkP",
+      "initCategoryTerra": "5YLgq1o8Spwp1jgvKTM4hUanK7m1B9jWHM6zr5G9qgiVgrqfkQFcJqaigqPnKFQqjfTzJugDqK2f2x4VUaxS9Yi",
+      "initCategorySylvia": "3Q3mWDEfnjUDbUnLDwpriqujuLGrEsFP8eH3sDUnC2VF1MiL8E4a7Vm5tGrw1nNhJgfoG47bbvkLCDjfd4udM2B5",
+      "initializeProtocol": "5FJukibum46z1XBu1vtqjK47HdheNT8pu7qZvekjhmF4rrKmNqE3AjzcJmoHEK8VAoWNTrMxWfbAoFwMvi59HbP4",
+      "initializeTreeCollection": "52xJ5DtFAiSf8jYjsHG6QWsLvbBUSHqyrSnuvt26anPfFUvYA5yq3ubBXVg3AEJtyeZZH5vfxNHpCf3GCMrTBfQd"
+    },
+    "accounts": {
+      "clanConfig": "CKYPEbQAci27m7kyAHKW6Cs3BK774iodTRaGD3QmrKDc",
+      "categoryTerra": "3coD7S3hALsJEXiZ5MbaeqsbX6GbXJ9gsbvvs8SanKk8",
+      "categorySylvia": "Em9Y2u6tjg2Zw4Kvn87bTpSzDd6wSmEgvq1RLy9M3Ja6",
+      "protocolConfig": "HJSXRxtF3ax6snauWpsCdGVg1FiY6hKcydXZ2gSxiRdj",
+      "treeCollection": "9hETWNA4tTUnhRwsDL8nayfbFFmj2pebqqUcLPGn3ir9"
+    },
+    "ipfs": {
+      "TerraCollection": {
+        "image": "bafybeicou3gz6rxkv4ueevtaqtnf3anccj2xgksvke664cwdwobntx6pta",
+        "metadata": "bafkreibvg7s6q4ny5nm44si6woqtse6wca34suatbgcl5qrxhcn2ijngky"
+      },
+      "SylviaCollection": {
+        "image": "bafybeiaa5qtdmkcejhj4a5oafzlfhqnww5gfkw2a5hvvxdc6kmm7lalcla",
+        "metadata": "bafkreic36ur5azhuvdpagrkpvaf5kvnutzjg7ayhv3xj5gnxtmibxelph4"
+      },
+      "treeCertificateCollection": {
+        "metadata": "bafkreiakj7yzczcs7les4soegyjxmcepkffe3h6yk3c3hr2gsbfg35woue"
+      }
+    },
+    "deployerLamports": {
+      "before": 60711697701,
+      "after": 60695242101,
+      "spent": 16455600
+    },
+    "verified": {
+      "requiredApprovals": 2,
+      "requireClanMembership": true,
+      "certificateFeeMode": 0,
+      "clanFeeMode": "disabled",
+      "clanMaxTotalSupply": 4444
+    }
+  }
+}

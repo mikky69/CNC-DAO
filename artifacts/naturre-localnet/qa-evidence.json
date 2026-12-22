@@ -1,0 +1,475 @@
+{
+  "steps": [
+    {
+      "at": "2026-12-22T08:12:12.436Z",
+      "msg": "── phase accounts"
+    },
+    {
+      "at": "2026-12-22T08:12:24.722Z",
+      "msg": "account ready: admin",
+      "email": "admin+20261222-358e@naturre-qa.test"
+    },
+    {
+      "at": "2026-12-22T08:12:30.324Z",
+      "msg": "account ready: planter",
+      "email": "planter+20261222-358e@naturre-qa.test"
+    },
+    {
+      "at": "2026-12-22T08:12:35.078Z",
+      "msg": "account ready: heroA",
+      "email": "heroa+20261222-358e@naturre-qa.test"
+    },
+    {
+      "at": "2026-12-22T08:12:39.829Z",
+      "msg": "account ready: heroB",
+      "email": "herob+20261222-358e@naturre-qa.test"
+    },
+    {
+      "at": "2026-12-22T08:12:44.132Z",
+      "msg": "account ready: user2",
+      "email": "user2+20261222-358e@naturre-qa.test"
+    },
+    {
+      "at": "2026-12-22T08:12:48.279Z",
+      "msg": "admin bootstrapped as super_admin"
+    },
+    {
+      "at": "2026-12-22T08:12:48.289Z",
+      "msg": "── phase wallets"
+    },
+    {
+      "at": "2026-12-22T08:12:54.195Z",
+      "msg": "wallet linked: admin",
+      "wallet": "2tQFFHUYGGvWWD4Me8oHSqQFAfSVDQG3Se726XgzXwVs"
+    },
+    {
+      "at": "2026-12-22T08:13:00.274Z",
+      "msg": "wallet linked: planter",
+      "wallet": "B31NwiZhqWtmFXzmggaM4E8N4B9xaaihJKpMQYTDNe7M"
+    },
+    {
+      "at": "2026-12-22T08:13:07.395Z",
+      "msg": "wallet linked: heroA",
+      "wallet": "DMGm5HcKNqkLsEkskkH53arsRFgak9tNFhPARBkCjz2H"
+    },
+    {
+      "at": "2026-12-22T08:13:13.289Z",
+      "msg": "wallet linked: heroB",
+      "wallet": "HEtsLYLZ9ZoSU8Nj23X1BNf6QkVqM3acdVjy81hGoMZC"
+    },
+    {
+      "at": "2026-12-22T08:13:18.626Z",
+      "msg": "wallet linked: user2",
+      "wallet": "EepHutp4RHmwBMZHNfFDeLLhLKVGvLAr1fchjtG5fZEL"
+    },
+    {
+      "at": "2026-12-22T08:13:23.298Z",
+      "msg": "── phase heroes"
+    },
+    {
+      "at": "2026-12-22T08:13:25.428Z",
+      "msg": "hero application submitted: heroA"
+    },
+    {
+      "at": "2026-12-22T08:13:26.950Z",
+      "msg": "hero application submitted: heroB"
+    },
+    {
+      "at": "2026-12-22T08:13:31.387Z",
+      "msg": "hero application approved: heroA"
+    },
+    {
+      "at": "2026-12-22T08:13:32.954Z",
+      "msg": "hero application approved: heroB"
+    },
+    {
+      "at": "2026-12-22T08:13:35.063Z",
+      "msg": "validator approved on-chain: heroA",
+      "sig": "5Ubv9Fe3TbC5tMhbRtdjfdayC7VctkjvHEbztwn7aKxng1ptCxzn4Srb3RPGitw7cbD17Z8GapqoPgmhtrz3hCfV"
+    },
+    {
+      "at": "2026-12-22T08:13:36.008Z",
+      "msg": "validator approved on-chain: heroB",
+      "sig": "4M3fpeZDqWQzQ2u9Zvx4bC1ba2VuChGRwqvdS5sex9pRjLSzgbFGdwZ17VbBwbvTcnvWh842b4eL8SLwXhBgopof"
+    },
+    {
+      "at": "2026-12-22T08:13:44.251Z",
+      "msg": "indexer",
+      "result": "{\"transactions\":2,\"events\":2,\"duplicates\":0,\"failedTx\":0,\"errors\":0}"
+    },
+    {
+      "at": "2026-12-22T08:13:47.835Z",
+      "msg": "── phase clan"
+    },
+    {
+      "at": "2026-12-22T08:54:21.460Z",
+      "msg": "── phase clan"
+    },
+    {
+      "at": "2026-12-22T08:54:57.381Z",
+      "msg": "artwork approved by admin: Terra"
+    },
+    {
+      "at": "2026-12-22T08:55:01.634Z",
+      "msg": "Terra badge minted",
+      "persona": "planter",
+      "sig": "N1D7BkpKkF7QxsMvhihfjq3qUwref2koYDAmrAGNr5ATzbQfHrschC1MhB7nwV7zb88VBfMJzzPH129Sr1Wg2FM"
+    },
+    {
+      "at": "2026-12-22T08:55:11.197Z",
+      "msg": "indexer",
+      "result": "{\"transactions\":1,\"events\":2,\"duplicates\":0,\"failedTx\":0,\"errors\":0}"
+    },
+    {
+      "at": "2026-12-22T08:55:30.394Z",
+      "msg": "artwork approved by admin: Sylvia"
+    },
+    {
+      "at": "2026-12-22T08:55:34.519Z",
+      "msg": "Sylvia badge minted",
+      "persona": "user2",
+      "sig": "3amK5iAee8AvUyt9vqDpKgE8KydEhWJKzFaixt4FtFXPd5exVe8eeZkVto2tua1wg7vTq5uPCLdLb85VXzPL7mSN"
+    },
+    {
+      "at": "2026-12-22T08:55:48.166Z",
+      "msg": "indexer",
+      "result": "{\"transactions\":1,\"events\":2,\"duplicates\":0,\"failedTx\":0,\"errors\":0}"
+    },
+    {
+      "at": "2026-12-22T08:55:57.024Z",
+      "msg": "── phase certificate"
+    },
+    {
+      "at": "2026-12-22T08:56:00.343Z",
+      "msg": "tree draft registered (Convex)"
+    },
+    {
+      "at": "2026-12-22T08:56:04.451Z",
+      "msg": "tree submitted on-chain",
+      "sig": "4HTW4bScGheg5Kc2PmSZHArMbGKxbGJfXxXvZXXF9fkhkf5L5iVFFYLfyuH6X8W8w33wJSTvobR7BnpTRVGwCjaf"
+    },
+    {
+      "at": "2026-12-22T08:56:11.014Z",
+      "msg": "indexer",
+      "result": "{\"transactions\":1,\"events\":1,\"duplicates\":0,\"failedTx\":0,\"errors\":0}"
+    },
+    {
+      "at": "2026-12-22T08:57:22.149Z",
+      "msg": "approval signed on-chain: heroA",
+      "sig": "q5qFjgD2i8k1FtHthTgsAHC5sNkiM49baUNvqSLQwt5VUJiXRm85oap7WWnKo9Uugmrq2GGGBcfX2tg5dnTmenA"
+    },
+    {
+      "at": "2026-12-22T08:58:31.398Z",
+      "msg": "approval signed on-chain: heroB",
+      "sig": "2zewXxxobZ1LzKcmDG32FvCqFX5bwxXqVVCKHn3rd9BWkwkbMgmAH11VwPSzTDTWKNScpx5hNu6z3k95o9rfjU8V"
+    },
+    {
+      "at": "2026-12-22T08:58:40.530Z",
+      "msg": "indexer",
+      "result": "{\"transactions\":2,\"events\":3,\"duplicates\":0,\"failedTx\":0,\"errors\":0}"
+    },
+    {
+      "at": "2026-12-22T08:58:45.931Z",
+      "msg": "certificate minted",
+      "sig": "4CjHtr5o8CHajaUmyvkDcqWJA8rbEbEREQ2uqf5HyxHVeRuioaoFNHGRScNXhbKhnRUmZwYyXbKSfDR3jncAFDBp"
+    },
+    {
+      "at": "2026-12-22T08:59:01.886Z",
+      "msg": "indexer",
+      "result": "{\"transactions\":1,\"events\":1,\"duplicates\":0,\"failedTx\":0,\"errors\":0}"
+    },
+    {
+      "at": "2026-12-22T08:59:08.630Z",
+      "msg": "── phase transfer"
+    },
+    {
+      "at": "2026-12-22T08:59:11.949Z",
+      "msg": "certificate transferred planter → user2",
+      "sig": "xosW8rpgtc7RGwfJ62iLLmf2knqEvk6LYSW55aKXgL39pvkRbPsXRKLx8Rs3ctSr5YuQg9GAGdkVj9QJCPevm24",
+      "asset": "AU3CMmBhrMxM6NzQo7j7Sb3C8t7KmM8mVabupu4mSEic"
+    },
+    {
+      "at": "2026-12-22T08:59:22.281Z",
+      "msg": "indexer",
+      "result": "{\"transactions\":0,\"events\":0,\"duplicates\":0,\"failedTx\":0,\"errors\":0}"
+    },
+    {
+      "at": "2026-12-22T08:59:49.798Z",
+      "msg": "reconcile",
+      "result": "\"ownershipChanges\": 1"
+    },
+    {
+      "at": "2026-12-22T08:59:58.953Z",
+      "msg": "── phase lifecycle"
+    },
+    {
+      "at": "2026-12-22T09:00:03.102Z",
+      "msg": "lifecycle active→at_risk",
+      "sig": "2Lqoww38yiQFzNqkkP3Bmv3BanXzsYA86bZFjX9tsJMpsmTvnEBW4peRDXPBXJV7VchpV1fpZEJzHPj7eq5WG8kb",
+      "ui": "Submitted 2Lqoww38yiQF… — the indexer will reflect it shortly."
+    },
+    {
+      "at": "2026-12-22T09:00:05.234Z",
+      "msg": "lifecycle at_risk→active",
+      "sig": "2vnqRBBHu7WbrTrja448bNeuqhUNKUVjCQmEeRiSjG2coRXbmouRzrfni3EPn766K1z4jxbgrCFVFbpDtCoyDGCF",
+      "ui": "Submitted 2vnqRBBHu7Wb… — the indexer will reflect it shortly."
+    },
+    {
+      "at": "2026-12-22T09:00:06.837Z",
+      "msg": "lifecycle restore-while-active (expected failure)",
+      "signedButRejected": "2r6Hs1wvc9UDTTA1hCXTApKxz5Qwf4gNCV5skJTX7GVNVQAwKbVDEduKAsFy4H5djHY4Ruayyu6FheTLmGGYTSBe",
+      "landed": false,
+      "ui": "Rejected by the programme: Invalid certificate status transition (InvalidStatusTransition)."
+    },
+    {
+      "at": "2026-12-22T09:00:08.744Z",
+      "msg": "lifecycle active→revoked",
+      "sig": "2nMpd96YdDB3AGdA9rA3qBzEkWZaDBFuNqgdLtJuGgFkHmiixs6nm8cywaBgEVwLTPSoz6UMvfbkv8NdQjDfz6su",
+      "ui": "Submitted 2nMpd96YdDB3… — the indexer will reflect it shortly."
+    },
+    {
+      "at": "2026-12-22T09:00:10.475Z",
+      "msg": "lifecycle revoked→restored",
+      "sig": "VBhQ7j7XB3SASH2eoHbNqFzWqcyh2eLLN2hAfFjjxhB477uBqyfJ7ewLiym7KjfLiHvbtzwnNDJpyU3BeNNYLNS",
+      "ui": "Submitted VBhQ7j7XB3SA… — the indexer will reflect it shortly."
+    },
+    {
+      "at": "2026-12-22T09:01:24.444Z",
+      "msg": "indexer",
+      "result": "{\"transactions\":4,\"events\":4,\"duplicates\":0,\"failedTx\":0,\"errors\":0}"
+    },
+    {
+      "at": "2026-12-22T09:01:32.905Z",
+      "msg": "── phase membership"
+    },
+    {
+      "at": "2026-12-22T09:02:33.719Z",
+      "msg": "FAILED",
+      "error": "locator.click: Timeout 60000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: /Naturre QA Wallet/ })\n    - locator resolved to <button tabindex=\"0\" type=\"button\" class=\"wallet-adapter-button wallet-adapter-button-trigger\">…</button>\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div class=\"wallet-adapter-dropdown\">…</div> intercepts pointer events\n    - retrying click action\n    - waiting 20ms\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - <div class=\"wallet-adapter-dropdown\">…</div> intercepts pointer events\n  2 × retrying click action\n      - waiting 100ms\n      - waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <button class=\"hidden rounded-full border border-border px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:block\">Disconnect Wallet</button> from <header class=\"sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md\">…</header> subtree intercepts pointer events\n  28 × retrying click action\n       - waiting 500ms\n       - waiting for element to be visible, enabled and stable\n       - element is visible, enabled and stable\n       - scrolling into view if needed\n       - done scrolling\n       - <div class=\"wallet-adapter-dropdown\">…</div> intercepts pointer events\n     - retrying click action\n       - waiting 500ms\n       - waiting for element to be visible, enabled and stable\n       - element is visible, enabled and stable\n       - scrolling into view if needed\n       - done scrolling\n       - <div class=\"wallet-adapter-dropdown\">…</div> intercepts pointer events\n     - retrying click action\n       - waiting 500ms\n       - waiting for element to be visible, enabled and stable\n       - element is visible, enabled and stable\n       - scrolling into view if needed\n       - done scrolling\n       - <button class=\"hidden rounded-full border border-border px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:block\">Disconnect Wallet</button> from <header class=\"sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md\">…</header> subtree intercepts pointer events\n     - retrying click action\n       - waiting 500ms\n       - waiting for element to be visible, enabled and stable\n       - element is visible, enabled and stable\n       - scrolling into view if needed\n       - done scrolling\n       - <button class=\"hidden rounded-full border border-border px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:block\">Disconnect Wallet</button> from <header class=\"sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md\">…</header> subtree intercepts pointer events\n  2 × retrying click action\n      - waiting 500ms\n      - waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <div class=\"wallet-adapter-dropdown\">…</div> intercepts pointer events\n  - retrying click action\n    - waiting 500ms\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - <button class=\"hidden rounded-full border border-border px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:block\">Disconnect Wallet</button> from <header class=\"sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md\">…</header> subtree intercepts pointer events\n  - retrying click action\n    - waiting 500ms\n",
+      "consoleErrors": [
+        "[planter] Failed to load resource: the server responded with a status of 409 (Conflict)",
+        "[planter] Error: [CONVEX Q(trees:listMine)] [Request ID: aba84a57b2cf9d26] Server Error\nFunction execution timed out (maximum duration: 1s)\n\n  Called by client\n    at I.queryResult (http://localhost:3000/_next/static/chunks/3266-aaf4e53730bc2d13.js:2:10349)\n    at ef.localQueryResult (http://localhost:3000/_n",
+        "[user2] Error: [CONVEX Q(certificates:mine)] [Request ID: 16ec4b8071d549ae] Server Error\nFunction execution timed out (maximum duration: 1s)\n\n  Called by client\n    at I.queryResult (http://localhost:3000/_next/static/chunks/3266-aaf4e53730bc2d13.js:2:10349)\n    at ef.localQueryResult (http://localhost:3000"
+      ]
+    },
+    {
+      "at": "2026-12-22T09:04:57.851Z",
+      "msg": "── phase membership"
+    },
+    {
+      "at": "2026-12-22T09:05:28.744Z",
+      "msg": "Terra membership revoked",
+      "sig": "5SSvNoDAtp2WMMZ2YQeVvMNQmoXRv6UsQaLtRSCQh9ZvTzMNLdwtMZuoULYuHZmCJpRpZzP8kosizqm41XFZnM7"
+    },
+    {
+      "at": "2026-12-22T09:05:38.684Z",
+      "msg": "indexer",
+      "result": "{\"transactions\":1,\"events\":1,\"duplicates\":0,\"failedTx\":0,\"errors\":0}"
+    },
+    {
+      "at": "2026-12-22T09:05:45.563Z",
+      "msg": "Terra membership restored",
+      "sig": "4XAio99qGTXaRnbPbyZsRiQAcY4Kx62gUpg8Di3gWYaS9K4tipNvmDBhszDknaiuRVZ26sDoJvTPhL13GKGPBRV8"
+    },
+    {
+      "at": "2026-12-22T09:05:58.332Z",
+      "msg": "indexer",
+      "result": "{\"transactions\":1,\"events\":1,\"duplicates\":0,\"failedTx\":0,\"errors\":0}"
+    },
+    {
+      "at": "2026-12-22T09:06:04.164Z",
+      "msg": "── phase gallery"
+    },
+    {
+      "at": "2026-12-22T09:06:20.897Z",
+      "msg": "── phase mobile"
+    },
+    {
+      "at": "2026-12-22T09:06:45.396Z",
+      "msg": "console errors",
+      "errors": []
+    }
+  ],
+  "signatures": {
+    "approveValidator:heroA": [
+      "5Ubv9Fe3TbC5tMhbRtdjfdayC7VctkjvHEbztwn7aKxng1ptCxzn4Srb3RPGitw7cbD17Z8GapqoPgmhtrz3hCfV"
+    ],
+    "approveValidator:heroB": [
+      "4M3fpeZDqWQzQ2u9Zvx4bC1ba2VuChGRwqvdS5sex9pRjLSzgbFGdwZ17VbBwbvTcnvWh842b4eL8SLwXhBgopof"
+    ],
+    "clanMint:Terra": [
+      "N1D7BkpKkF7QxsMvhihfjq3qUwref2koYDAmrAGNr5ATzbQfHrschC1MhB7nwV7zb88VBfMJzzPH129Sr1Wg2FM"
+    ],
+    "clanMint:Sylvia": [
+      "3amK5iAee8AvUyt9vqDpKgE8KydEhWJKzFaixt4FtFXPd5exVe8eeZkVto2tua1wg7vTq5uPCLdLb85VXzPL7mSN"
+    ],
+    "submitTree": [
+      "4HTW4bScGheg5Kc2PmSZHArMbGKxbGJfXxXvZXXF9fkhkf5L5iVFFYLfyuH6X8W8w33wJSTvobR7BnpTRVGwCjaf"
+    ],
+    "reviewTree:heroA": [
+      "q5qFjgD2i8k1FtHthTgsAHC5sNkiM49baUNvqSLQwt5VUJiXRm85oap7WWnKo9Uugmrq2GGGBcfX2tg5dnTmenA"
+    ],
+    "reviewTree:heroB": [
+      "2zewXxxobZ1LzKcmDG32FvCqFX5bwxXqVVCKHn3rd9BWkwkbMgmAH11VwPSzTDTWKNScpx5hNu6z3k95o9rfjU8V"
+    ],
+    "certificateMint": [
+      "4CjHtr5o8CHajaUmyvkDcqWJA8rbEbEREQ2uqf5HyxHVeRuioaoFNHGRScNXhbKhnRUmZwYyXbKSfDR3jncAFDBp"
+    ],
+    "certificateTransfer": [
+      "xosW8rpgtc7RGwfJ62iLLmf2knqEvk6LYSW55aKXgL39pvkRbPsXRKLx8Rs3ctSr5YuQg9GAGdkVj9QJCPevm24"
+    ],
+    "lifecycle:active→at_risk": [
+      "2Lqoww38yiQFzNqkkP3Bmv3BanXzsYA86bZFjX9tsJMpsmTvnEBW4peRDXPBXJV7VchpV1fpZEJzHPj7eq5WG8kb"
+    ],
+    "lifecycle:at_risk→active": [
+      "2vnqRBBHu7WbrTrja448bNeuqhUNKUVjCQmEeRiSjG2coRXbmouRzrfni3EPn766K1z4jxbgrCFVFbpDtCoyDGCF"
+    ],
+    "lifecycle:restore-while-active (expected failure)": [
+      "2r6Hs1wvc9UDTTA1hCXTApKxz5Qwf4gNCV5skJTX7GVNVQAwKbVDEduKAsFy4H5djHY4Ruayyu6FheTLmGGYTSBe"
+    ],
+    "lifecycle:active→revoked": [
+      "2nMpd96YdDB3AGdA9rA3qBzEkWZaDBFuNqgdLtJuGgFkHmiixs6nm8cywaBgEVwLTPSoz6UMvfbkv8NdQjDfz6su"
+    ],
+    "lifecycle:revoked→restored": [
+      "VBhQ7j7XB3SASH2eoHbNqFzWqcyh2eLLN2hAfFjjxhB477uBqyfJ7ewLiym7KjfLiHvbtzwnNDJpyU3BeNNYLNS"
+    ],
+    "membership:revoke": [
+      "5SSvNoDAtp2WMMZ2YQeVvMNQmoXRv6UsQaLtRSCQh9ZvTzMNLdwtMZuoULYuHZmCJpRpZzP8kosizqm41XFZnM7"
+    ],
+    "membership:restore": [
+      "4XAio99qGTXaRnbPbyZsRiQAcY4Kx62gUpg8Di3gWYaS9K4tipNvmDBhszDknaiuRVZ26sDoJvTPhL13GKGPBRV8"
+    ]
+  },
+  "screenshots": [
+    "artifacts/naturre-localnet/screenshots/00-homepage.png",
+    "artifacts/naturre-localnet/screenshots/01-auth-register.png",
+    "artifacts/naturre-localnet/screenshots/02-dashboard-signed-in.png",
+    "artifacts/naturre-localnet/screenshots/03-wallet-connected-before-link.png",
+    "artifacts/naturre-localnet/screenshots/04-wallet-linked-verified.png",
+    "artifacts/naturre-localnet/screenshots/05-wallet-link-refused-other-account.png",
+    "artifacts/naturre-localnet/screenshots/06-admin-hero-applications.png",
+    "artifacts/naturre-localnet/screenshots/07-admin-validators-approved.png",
+    "artifacts/naturre-localnet/screenshots/08a-clan-dashboard-terra-before.png",
+    "artifacts/naturre-localnet/screenshots/08b-terra-artwork-generated-awaiting-review.png",
+    "artifacts/naturre-localnet/screenshots/08c-admin-artwork-review-terra.png",
+    "artifacts/naturre-localnet/screenshots/08d-terra-ready-to-mint.png",
+    "artifacts/naturre-localnet/screenshots/08e-terra-minted.png",
+    "artifacts/naturre-localnet/screenshots/09a-clan-dashboard-sylvia-before.png",
+    "artifacts/naturre-localnet/screenshots/09b-sylvia-artwork-generated-awaiting-review.png",
+    "artifacts/naturre-localnet/screenshots/09c-admin-artwork-review-sylvia.png",
+    "artifacts/naturre-localnet/screenshots/09d-sylvia-ready-to-mint.png",
+    "artifacts/naturre-localnet/screenshots/09e-sylvia-minted.png",
+    "artifacts/naturre-localnet/screenshots/10a-tree-registration-details.png",
+    "artifacts/naturre-localnet/screenshots/10b-tree-evidence-attached.png",
+    "artifacts/naturre-localnet/screenshots/10c-tree-on-chain-awaiting-approvals.png",
+    "artifacts/naturre-localnet/screenshots/11a-nature-hero-verification-queue.png",
+    "artifacts/naturre-localnet/screenshots/11b-duplicate-approval-rejected.png",
+    "artifacts/naturre-localnet/screenshots/12a-tree-verified-two-approvals.png",
+    "artifacts/naturre-localnet/screenshots/12b-tree-certificate-minted.png",
+    "artifacts/naturre-localnet/screenshots/13-certificate-transferred-new-owner.png",
+    "artifacts/naturre-localnet/screenshots/13b-certificate-previous-owner-view.png",
+    "artifacts/naturre-localnet/screenshots/14-admin-dashboard-lifecycle.png",
+    "artifacts/naturre-localnet/screenshots/15-certificate-lifecycle-history.png",
+    "artifacts/naturre-localnet/screenshots/16-admin-access-refused-non-admin.png",
+    "artifacts/naturre-localnet/screenshots/17a-terra-membership-revoked.png",
+    "artifacts/naturre-localnet/screenshots/17b-terra-membership-restored.png",
+    "artifacts/naturre-localnet/screenshots/18-nft-gallery-network.png",
+    "artifacts/naturre-localnet/screenshots/19-nft-gallery-mine.png",
+    "artifacts/naturre-localnet/screenshots/20-dashboard-home.png",
+    "artifacts/naturre-localnet/screenshots/21-mobile-clan.png",
+    "artifacts/naturre-localnet/screenshots/22-mobile-nft-gallery.png",
+    "artifacts/naturre-localnet/screenshots/23-mobile-certificates.png"
+  ],
+  "checks": [
+    {
+      "name": "session cookie is httpOnly + SameSite=Strict",
+      "pass": true,
+      "detail": {
+        "httpOnly": true,
+        "sameSite": "Strict"
+      },
+      "at": "2026-12-22T08:12:44.143Z"
+    },
+    {
+      "name": "no session token in localStorage",
+      "pass": true,
+      "detail": "",
+      "at": "2026-12-22T08:12:44.144Z"
+    },
+    {
+      "name": "wallet linked to another account is refused",
+      "pass": true,
+      "detail": "Solana walletLinked: EepHutp4RHmwBMZHNfFDeLLhLKVGvLAr1fchjtG5fZELVerified 12/22/2026, 9:13:18 AMThe connected wallet differs from your linked wallet. Transactions must be signed by the linked wallet.B31N..Ne7MCopy addressChange walletDisconnectReplace with connected walletUnlinkThis wallet is alread",
+      "at": "2026-12-22T08:13:20.983Z"
+    },
+    {
+      "name": "duplicate Terra: UI shows held, no generate button",
+      "pass": true,
+      "detail": "",
+      "at": "2026-12-22T08:55:56.722Z"
+    },
+    {
+      "name": "duplicate Terra: server refuses generation",
+      "pass": true,
+      "detail": {
+        "status": 409,
+        "body": {
+          "error": "You already hold this Clan Identity"
+        }
+      },
+      "at": "2026-12-22T08:55:57.024Z"
+    },
+    {
+      "name": "no certificate mint button before 2 approvals",
+      "pass": true,
+      "detail": "",
+      "at": "2026-12-22T08:56:13.698Z"
+    },
+    {
+      "name": "duplicate Nature Hero approval rejected",
+      "pass": true,
+      "detail": "",
+      "at": "2026-12-22T08:57:22.614Z"
+    },
+    {
+      "name": "new owner sees transferred certificate",
+      "pass": true,
+      "detail": "",
+      "at": "2026-12-22T08:59:51.470Z"
+    },
+    {
+      "name": "previous owner no longer holds certificate",
+      "pass": true,
+      "detail": "",
+      "at": "2026-12-22T08:59:57.776Z"
+    },
+    {
+      "name": "invalid transition (restore while active) refused",
+      "pass": true,
+      "detail": "Rejected by the programme: Invalid certificate status transition (InvalidStatusTransition).",
+      "at": "2026-12-22T09:00:06.899Z"
+    },
+    {
+      "name": "non-admin cannot open admin dashboard",
+      "pass": true,
+      "detail": "",
+      "at": "2026-12-22T09:01:30.738Z"
+    },
+    {
+      "name": "unauthorized lifecycle (outsider revoke) rejected on-chain",
+      "pass": true,
+      "detail": {
+        "err": {
+          "InstructionError": [
+            0,
+            {
+              "Custom": 6000
+            }
+          ]
+        },
+        "log": "Program log: AnchorError caused by account: protocol_config. Error Code: Unauthorized. Error Number: 6000. Error Message: Unauthorized: signer does not hold the required authority.."
+      },
+      "at": "2026-12-22T09:01:32.027Z"
+    }
+  ]
+}

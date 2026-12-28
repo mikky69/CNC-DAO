@@ -3,7 +3,7 @@ import "./guard"
 /**
  * Official metadata builders. Every field is produced server-side from
  * validated data: clients cannot supply arbitrary official metadata.
- * Schema documented in docs/metadata.md.
+ * Schema documented in docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md.
  */
 
 export const LEGAL_NOTICE =
@@ -49,13 +49,14 @@ export type TreePublicMetadataInput = {
   region: string
   coarseLat: number
   coarseLng: number
-  plantingDate: string | null
+  plantingDate: string
   community: string | null
+  imageUri: string | null
   evidenceHashHex: string
   locationCommitmentHex: string
 }
 
-/** Public tree record. Precise GPS, photos and personal data are NOT included. */
+/** Public tree record. Precise GPS, evidence photos and personal data are NOT included. */
 export function buildTreePublicMetadata(i: TreePublicMetadataInput) {
   return {
     schema: "naturre.tree.v1",
@@ -66,6 +67,7 @@ export function buildTreePublicMetadata(i: TreePublicMetadataInput) {
     location: { lat: i.coarseLat, lng: i.coarseLng, precision: "0.1deg" },
     plantingDate: i.plantingDate,
     community: i.community,
+    ...(i.imageUri ? { image: i.imageUri } : {}),
     evidenceHash: i.evidenceHashHex,
     locationCommitment: i.locationCommitmentHex,
   }
@@ -77,7 +79,7 @@ export type CertificateMetadataInput = {
   treeIdHex: string
   species: string
   region: string
-  plantingDate: string | null
+  plantingDate: string
   verifiedAt: string
   approvals: number
   treeMetadataCid: string
@@ -95,7 +97,7 @@ export function buildCertificateMetadata(i: CertificateMetadataInput) {
       { trait_type: "Tree ID", value: i.treeIdHex },
       { trait_type: "Species", value: i.species },
       { trait_type: "Region", value: i.region },
-      ...(i.plantingDate ? [{ trait_type: "Planting Date", value: i.plantingDate }] : []),
+      { trait_type: "Planting Date", value: i.plantingDate },
       { trait_type: "Verified At", value: i.verifiedAt },
       { trait_type: "Nature Hero Approvals", value: i.approvals },
     ],

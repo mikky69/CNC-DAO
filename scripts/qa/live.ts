@@ -7,14 +7,18 @@
  *   npm run test:live        localnet or devnet; the mint authority needs about 0.2 SOL
  *
  * The mint authority funds the test wallets and gets their leftovers back.
- * QA_TREASURY_KEYPAIR (path) is needed for the refund checks.
+ * QA_TREASURY_KEYPAIR (path) is needed for the refund checks. QA_CONVEX_DIR (the
+ * folder holding a throwaway .convex database) is needed for the supply cap check,
+ * which replaces the clanCategories table there.
  * Creates clearly labelled test accounts, so point it at a test database. On a
  * fresh database it bootstraps a test super admin. If one exists already, set
  * QA_ADMIN_EMAIL and QA_ADMIN_PASSWORD to a super admin account.
  */
 import { execFileSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js"
 import { PNG } from "pngjs"
 import { ed25519 } from "@noble/curves/ed25519"
@@ -30,6 +34,7 @@ import { collectionKeypair, mintChain, reconcile } from "../../lib/server/mint"
 import { signAndSendMint, signAndSendRefund } from "../../lib/solana/client"
 import { POST as generate } from "../../app/api/clan/generate/route"
 import { POST as clanMint } from "../../app/api/clan/mint-tx/route"
+import { GET as verifyCertificate } from "../../app/api/certificates/verify/route"
 import { POST as certMint } from "../../app/api/certificates/mint-tx/route"
 import { POST as submitTree } from "../../app/api/trees/submit/route"
 import { POST as confirmTx } from "../../app/api/tx/confirm/route"
@@ -114,6 +119,9 @@ const chain = mintChain(env)
 const send = (from: Keypair, to: PublicKey, lamports: number) =>
   sendAndConfirmTransaction(connection, new Transaction().add(SystemProgram.transfer({ fromPubkey: from.publicKey, toPubkey: to, lamports })), [from])
 
+const convexCli = (...args: string[]) =>
+  execFileSync("npx", ["convex", ...args], { env: { ...process.env, CONVEX_AGENT_MODE: "anonymous" }, cwd: process.env.QA_CONVEX_DIR, stdio: ["ignore", "ignore", "inherit"] })
+
 async function signInAdmin(): Promise<{ token: string }> {
   const { QA_ADMIN_EMAIL: email, QA_ADMIN_PASSWORD: password } = process.env
   if (email && password) {
@@ -122,9 +130,7 @@ async function signInAdmin(): Promise<{ token: string }> {
     return { token: res.sessionToken }
   }
   const u = await user("admin")
-  execFileSync("npx", ["convex", "run", "bootstrap:bootstrapSuperAdmin", JSON.stringify({ email: u.email })], {
-    env: { ...process.env, CONVEX_AGENT_MODE: "anonymous" }, cwd: process.env.QA_CONVEX_DIR, stdio: ["ignore", "ignore", "inherit"],
-  })
+  convexCli("run", "bootstrap:bootstrapSuperAdmin", JSON.stringify({ email: u.email }))
   return u
 }
 
@@ -207,25 +213,38 @@ async function main() {
   const status = (asset: string, action: string, u: { token: string } = admin, kind = "clan") => call(nftStatus, u, { kind, asset, action, reasonCode: 1, caseRef: "QA-1" })
   const onChainStatus = async (asset: string) => ((await readAssets(chain, [asset], "confirmed")).assets[0] as any).attributes.find((a: any) => a.key === "status").value
   check("ordinary users cannot revoke", (await status(terra, "revoke", buyer)).status === 400)
-  for (const asset of [terra, sylva]) check("revocation written on chain", (await status(asset, "revoke")).body.onChain && (await onChainStatus(asset)) === "revoked")
+  check("restoring a badge that is not revoked is refused", (await status(terra, "restore")).status === 400)
+  const pair = await Promise.all([status(terra, "revoke"), status(terra, "revoke")])
+  check("two revocations at once: one succeeds, one is refused", pair.map((r) => r.status).sort().join() === "200,400")
+  await status(sylva, "revoke")
+  for (const asset of [terra, sylva]) check("revocation written on chain", (await onChainStatus(asset)) === "revoked")
 
   console.log("\n— Tree Certificate")
-  const newTree = async () => (await c.mutation(api.trees.register, { sessionToken: planter.token, name: `QA tree ${run}`, species: "Neem", location: "Lagos, Nigeria", lat: 6.5244321, lng: 3.3792123, plantingDate: "2026-12-01" }))!
+  const picture = PNG.sync.write(Object.assign(new PNG({ width: 2, height: 2 }), { data: randomBytes(16) }))
+  const newTree = async (u = planter) => (await c.mutation(api.trees.register, {
+    sessionToken: u.token, name: `QA tree ${run}`, species: "Neem", location: "Lagos, Nigeria", lat: 6.5244321, lng: 3.3792123, plantingDate: "2026-12-01",
+    imageUrl: `data:image/png;base64,${picture.toString("base64")}`,
+  }))!
   const tree = await newTree()
   const treeId = tree._id
   check("submission needs evidence", (await call(submitTree, planter, { treeId })).status === 409)
   const photo = randomBytes(2048)
-  const attach = async (id: Id<"trees">) => {
-    const upload = await fetch(await c.mutation(api.trees.generateEvidenceUploadUrl, { sessionToken: planter.token }), { method: "POST", headers: { "Content-Type": "image/png" }, body: photo })
-    return c.mutation(api.trees.attachEvidence, { sessionToken: planter.token, treeId: id, storageId: (await upload.json()).storageId })
+  const attach = async (id: Id<"trees">, u = planter, body = photo) => {
+    const upload = await fetch(await c.mutation(api.trees.generateEvidenceUploadUrl, { sessionToken: u.token }), { method: "POST", headers: { "Content-Type": "image/png" }, body })
+    return c.mutation(api.trees.attachEvidence, { sessionToken: u.token, treeId: id, storageId: (await upload.json()).storageId })
   }
   await attach(treeId)
   check("the same photo cannot support a second tree", /already been used/.test(await attach((await newTree())._id).then(() => "", (e) => String(e.data))))
+  const files = async () => (await c.query(api.server.listUploadsToCheck, { serverSecret: env.serverSecret, limit: 1000 })).length
+  const filesBefore = await files()
   check("tree submitted for review", (await call(submitTree, planter, { treeId })).body.status === "submitted")
+  check("nothing is published before approval", (await files()) === filesBefore)
   check("the same tree cannot be submitted twice", (await call(submitTree, planter, { treeId })).status === 409)
-  const vote = async (h: User) => {
-    const ch = await c.mutation(api.trees.requestReview, { sessionToken: h.token, treeId, approve: true, notes: "QA visit" })
-    return c.mutation(api.trees.submitReview, { sessionToken: h.token, treeId, nonce: ch.nonce, signature: sign(h.key, ch.message) })
+  const queued = (await c.query(api.trees.listPending, { sessionToken: h1.token })).find((t) => t._id === treeId)!
+  check("a hero sees the exact location to visit", queued.lat === 6.5244321)
+  const vote = async (h: User, id = treeId) => {
+    const ch = await c.mutation(api.trees.requestReview, { sessionToken: h.token, treeId: id, approve: true, notes: "QA visit" })
+    return c.mutation(api.trees.submitReview, { sessionToken: h.token, treeId: id, nonce: ch.nonce, signature: sign(h.key, ch.message) })
   }
   check("the planter cannot approve", /tree:review/.test(await vote(planter).then(() => "", (e) => String(e.data))))
   await vote(h1)
@@ -233,6 +252,12 @@ async function main() {
   const early = await call(certMint, planter, { treeId })
   check("one approval is not enough", early.status === 400, early.body.error)
   check("a second hero verifies the tree", (await vote(h2)).status === "verified")
+  const outsiderTree = (await newTree(buyer))._id
+  await attach(outsiderTree, buyer, randomBytes(2048))
+  await call(submitTree, buyer, { treeId: outsiderTree })
+  for (const h of [h1, h2]) await vote(h, outsiderTree)
+  const noClan = await call(certMint, buyer, { treeId: outsiderTree })
+  check("no certificate without a Clan Identity", noClan.status === 400 && /Mint your Clan Identity first/.test(noClan.body.error), noClan.body.error)
   const barred = await call(certMint, planter, { treeId })
   check("no certificate while every Clan Identity is revoked", barred.status === 400 && /revoked/.test(barred.body.error), barred.body.error)
   check("restoration written on chain", (await status(terra, "restore")).body.onChain && (await onChainStatus(terra)) === "restored")
@@ -243,15 +268,48 @@ async function main() {
   check("Tree Certificate minted and confirmed from chain", cert.status === "confirmed", cert.signature)
   check("second certificate for the tree refused", (await call(certMint, planter, { treeId })).status === 400)
   const certificate = certQuote.body.asset as string
-  const record = (await c.query(api.certificates.get, { asset: certificate }))!
-  const published = (await ipfsCat(record.metadataUri)).toString() + (await ipfsCat(JSON.parse((await ipfsCat(record.metadataUri)).toString()).properties.naturre.treeMetadata)).toString()
+  const record = (await c.query(api.certificates.get, { ref: certificate }))!
+  const certMeta = JSON.parse((await ipfsCat(record.metadataUri)).toString())
+  const treeMeta = JSON.parse((await ipfsCat(certMeta.properties.naturre.treeMetadata)).toString())
+  const trait = (k: string) => certMeta.attributes.find((a: any) => a.trait_type === k)?.value
+  check(
+    "published certificate has every required public field",
+    trait("Certificate ID") === record.certificateId && trait("Tree ID") === tree.treeIdBytesHex && trait("Species") === "Neem" && trait("Region") === "Lagos, Nigeria" &&
+      trait("Planting Date") === "2026-12-01" && trait("Verified At") && trait("Nature Hero Approvals") === 2 && treeMeta.evidenceHash && treeMeta.location.lat === 6.5 &&
+      (await ipfsCat(certMeta.image)).equals(picture),
+  )
+  const published = JSON.stringify([certMeta, treeMeta])
   check("published metadata has no email, precise GPS or user id", !new RegExp(`${planter.email}|6\\.52|3\\.37|${planter.id}`).test(published))
   const certOwner = openChain(env.rpcUrl, planter.key).umi
   await transfer(certOwner, { asset: await fetchAsset(chain.umi, publicKey(certificate)), collection: collection("certificate"), newOwner }).sendAndConfirm(certOwner, { confirm: { commitment: "finalized" } })
   const report = await reconcile(env, c)
   check("certificate transferred; records follow the new owner", (await c.query(api.certificates.mine, { sessionToken: buyer.token })).some((x) => x.asset === certificate), report)
-  const life = await status(certificate, "at_risk", admin, "certificate")
-  check("lifecycle change written on chain after the transfer", life.body.onChain && (await onChainStatus(certificate)) === "at_risk")
+
+  console.log("\n— Certificate owner and lifecycle")
+  await send(chain.authority, buyer.key.publicKey, 0.03 * LAMPORTS_PER_SOL)
+  const buyerUmi = openChain(env.rpcUrl, buyer.key).umi
+  await transfer(buyerUmi, { asset: await fetchAsset(chain.umi, publicKey(certificate)), collection: collection("certificate"), newOwner: publicKey(h1.key.publicKey.toBase58()) }).sendAndConfirm(buyerUmi, { confirm: { commitment: "finalized" } })
+  const lookup = async (ref: string) => (await (await verifyCertificate(new Request(`http://localhost/api/certificates/verify?ref=${ref}`))).json()) as any
+  const seen = await lookup(record.certificateId)
+  check("public lookup shows the live owner without waiting for the reconciler", seen.chain?.owner === h1.key.publicKey.toBase58() && seen.chain.genuine, seen.error)
+  check("a former holder no longer holds it in the app", !(await c.query(api.certificates.mine, { sessionToken: buyer.token })).some((x) => x.asset === certificate))
+  check("lookup of an unknown certificate is refused", /No Naturre certificate/.test((await lookup("NTR-CERT-999999")).error))
+  const life = async (action: string, expected = action) => {
+    const r = await status(certificate, action, admin, "certificate")
+    check(`certificate ${action}: written on chain as ${expected}`, r.body.onChain && (await onChainStatus(certificate)) === expected, r.body.error)
+  }
+  await life("at_risk")
+  await life("revoke", "revoked")
+  await life("restore", "at_risk")
+  await life("deceased")
+  check("a deceased tree cannot be made active again", (await status(certificate, "active", admin, "certificate")).status === 400)
+  check("replaced is refused until the planter submits the new tree", (await status(certificate, "replaced", admin, "certificate")).status === 400)
+  const successor = (await newTree())._id
+  await attach(successor, planter, randomBytes(2048))
+  await call(submitTree, planter, { treeId: successor, replacesTreeId: treeId })
+  await life("replaced")
+  const past = (await c.query(api.certificates.get, { ref: certificate }))!
+  check("the original record and all 5 changes are kept, each with its transaction", past.treeIdHex === tree.treeIdBytesHex && past.history.length === 5 && past.history.every((h) => h.txSignature))
 
   if (process.env.QA_TREASURY_KEYPAIR) {
     console.log("\n— Refund of the Terra fee")
@@ -279,7 +337,7 @@ async function main() {
   console.log("\n— Records and wallet change")
   const rows = await c.query(api.clan.gallery, { limit: 100 })
   const chainRows = (await readAssets(chain, [terra, sylva, certificate])).assets as any[]
-  const certRow = (await c.query(api.certificates.get, { asset: certificate }))!
+  const certRow = (await c.query(api.certificates.get, { ref: certificate }))!
   const stored = [...[terra, sylva].map((a) => rows.find((x) => x.asset === a)!).map((x) => [x.wallet, x.metadataUri, x.status]), [certRow.currentHolder, certRow.metadataUri, certRow.status]]
   const real = chainRows.map((a) => [a.owner, a.uri, a.attributes.find((t: any) => t.key === "status").value])
   check("backend owner, metadata and status match the chain for all three NFTs", JSON.stringify(stored) === JSON.stringify(real), JSON.stringify(stored) === JSON.stringify(real) ? undefined : { stored, real })
@@ -291,6 +349,31 @@ async function main() {
   const kept = await c.query(api.clan.myMemberships, { sessionToken: planter.token })
   check("a new wallet keeps the membership and gets no second badge", relinked.status === 400 && kept.length === 2, relinked.body.error)
 
+  if (process.env.QA_CONVEX_DIR) {
+    console.log("\n— Supply cap against the network's own counter")
+    const counter = async () => (await fetchCollectionV1(chain.umi, collection("clan", 1).publicKey, { commitment: "finalized" })).numMinted
+    const cap = (await counter()) + 1
+    const dir = mkdtempSync(path.join(tmpdir(), "naturre-cap-"))
+    const file = path.join(dir, "clans.jsonl")
+    writeFileSync(file, (await c.query(api.clan.listCategories, {})).map(({ remaining: _r, ...x }) => JSON.stringify({ ...x, updatedAt: "", maxSupply: x.categoryId === 1 ? cap : x.maxSupply })).join("\n"))
+    convexCli("import", "--table", "clanCategories", "--replace", "--yes", file)
+    rmSync(dir, { recursive: true })
+    const ready = async (u: User) => {
+      const { body } = await call(generate, u, { categoryId: 1 })
+      await c.mutation(api.clan.reviewJob, { sessionToken: admin.token, jobId: body.jobId, approve: true })
+      return { jobId: body.jobId }
+    }
+    const [first, late] = [await ready(buyer), await ready(h2)]
+    const lastPlace = await call(clanMint, buyer, first)
+    check(`the last of ${cap} places is offered`, lastPlace.status === 200, lastPlace.body.error)
+    const crowded = await call(clanMint, h2, late)
+    check("nobody else is offered a transaction while it is open", crowded.status === 400 && /fully minted/.test(crowded.body.error), crowded.body.error)
+    check("the last place is minted", (await mint(buyer, lastPlace.body)).status === "confirmed")
+    const full = await call(clanMint, h2, late)
+    check("the clan is closed at its cap", full.status === 400 && /fully minted/.test(full.body.error) && (await counter()) === cap, full.body.error)
+  }
+
+  await send(buyer.key, chain.authority.publicKey, (await connection.getBalance(buyer.key.publicKey, "confirmed")) - 5000)
   await send(planter.key, chain.authority.publicKey, (await connection.getBalance(planter.key.publicKey, "confirmed")) - 5000)
   for (const [label, k] of [["Terra", collection("clan", 1)], ["Sylva", collection("clan", 2)], ["Certificates", collection("certificate")]] as const) {
     console.log(`${label}: ${(await fetchCollectionV1(chain.umi, k.publicKey)).numMinted} minted on chain`)

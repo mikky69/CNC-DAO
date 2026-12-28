@@ -10,7 +10,7 @@ import { mutation, query } from "./_generated/server"
 import type { Id } from "./_generated/dataModel"
 import { assertServerSecret, audit, getViewer, issueAccessToken as issueAccessTokenFor, rateLimit, toPrivateUser } from "./lib/auth"
 import { bumpStat } from "./lib/stats"
-import { countingApprovals, REQUIRED_VOTES } from "./trees"
+import { coarse, countingApprovals, REQUIRED_VOTES } from "./trees"
 import { activeLinkForUser } from "./wallets"
 
 export const CLAN_MAX_SUPPLY = 2222
@@ -49,7 +49,7 @@ export const issueAccessToken = query({
 
 // ─── Trees ──────────────────────────────────────────────
 
-/** Private registration data the server needs to publish the public tree record. */
+/** Private registration data the server needs to submit a tree. */
 export const getTreeForSubmission = query({
   args: { serverSecret: v.string(), userId: v.id("users"), treeId: v.id("trees") },
   handler: async (ctx, args) => {
@@ -60,13 +60,6 @@ export const getTreeForSubmission = query({
     return {
       treeIdBytesHex: tree.treeIdBytesHex ?? null,
       locationCommitmentHex: tree.locationCommitmentHex ?? null,
-      name: tree.name,
-      species: tree.species,
-      location: tree.location,
-      lat: tree.lat,
-      lng: tree.lng,
-      plantingDate: tree.plantingDate ?? null,
-      community: tree.community ?? null,
       registrationStatus: tree.registrationStatus ?? null,
       evidence: evidence.filter((e) => e.kind === "photo").map((e) => e.sha256),
     }
@@ -79,7 +72,6 @@ export const submitTree = mutation({
     serverSecret: v.string(),
     userId: v.id("users"),
     treeId: v.id("trees"),
-    metadataCid: v.string(),
     evidenceHashHex: v.string(),
     replacesTreeId: v.optional(v.id("trees")),
   },
@@ -88,6 +80,9 @@ export const submitTree = mutation({
     const tree = await ctx.db.get(args.treeId)
     if (!tree || tree.userId !== args.userId) throw new ConvexError("Tree not found")
     if (tree.registrationStatus === "submitted") throw new ConvexError("This tree is already submitted")
+    if (!tree.plantingDate) throw new ConvexError("This tree has no planting date. Please register it again with one.")
+    const photo = await ctx.db.query("treeEvidence").withIndex("by_treeId", (q) => q.eq("treeId", args.treeId)).first()
+    if (!photo) throw new ConvexError("Attach at least one evidence photo first")
     const link = await activeLinkForUser(ctx, args.userId)
     if (!link) throw new ConvexError("Link a wallet to your account first")
     if (args.replacesTreeId) {
@@ -98,7 +93,6 @@ export const submitTree = mutation({
       if (original.replacedByTreeId) throw new ConvexError("That tree has already been replaced")
     }
     await ctx.db.patch(args.treeId, {
-      publicMetadataCid: args.metadataCid,
       evidenceHashHex: args.evidenceHashHex,
       replacesTreeId: args.replacesTreeId,
       walletAddress: link.wallet,
@@ -175,7 +169,7 @@ export const prepareCertificate = mutation({
     if (clans.every((m) => m.status === "revoked")) throw new ConvexError("Your Clan Identity is revoked, so you cannot mint a Tree Certificate")
     const approvals = await countingApprovals(ctx, tree)
     if (approvals.length < REQUIRED_VOTES) {
-      throw new ConvexError("An approving Nature Hero is no longer active, so this tree needs a Naturre review before it can be certified")
+      throw new ConvexError("An approving Nature Hero is no longer active, so another Nature Hero must review this tree before it can be certified")
     }
     const number = tree.certificateNumber ?? (await bumpStat(ctx, "certificate_numbers", 1))
     if (!tree.certificateNumber) await ctx.db.patch(tree._id, { certificateNumber: number })
@@ -183,12 +177,18 @@ export const prepareCertificate = mutation({
       certificateNumber: number,
       certificateId: certificateIdString(number),
       treeIdHex: tree.treeIdBytesHex!,
+      name: tree.name,
       species: tree.species,
       region: tree.location,
-      plantingDate: tree.plantingDate ?? null,
+      community: tree.community ?? null,
+      coarseLat: coarse(tree.lat),
+      coarseLng: coarse(tree.lng),
+      plantingDate: tree.plantingDate!,
       verifiedAt: tree.verifiedAt!,
       approvals: approvals.length,
-      treeMetadataCid: tree.publicMetadataCid!,
+      evidenceHashHex: tree.evidenceHashHex!,
+      locationCommitmentHex: tree.locationCommitmentHex!,
+      publicPhoto: tree.imageUrl ?? null,
     }
   },
 })
@@ -481,6 +481,26 @@ export const recordIpfsUpload = mutation({
   handler: async (ctx, args) => {
     assertServerSecret(args.serverSecret)
     const { serverSecret: _s, ...row } = args
+    const known = await ctx.db.query("ipfsUploads").withIndex("by_cid", (q) => q.eq("cid", args.cid)).first()
+    if (known) return known._id
     return ctx.db.insert("ipfsUploads", { ...row, createdAt: new Date().toISOString() })
+  },
+})
+
+/** Stored files not read back in the last day, longest unchecked first. */
+export const listUploadsToCheck = query({
+  args: { serverSecret: v.string(), limit: v.number() },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret)
+    const rows = await ctx.db.query("ipfsUploads").withIndex("by_checkedAt").take(args.limit)
+    return rows.filter((r) => !r.checkedAt || r.checkedAt < Date.now() - 24 * 60 * 60 * 1000).map(({ _id, cid, sha256 }) => ({ _id, cid, sha256 }))
+  },
+})
+
+export const markUploadChecked = mutation({
+  args: { serverSecret: v.string(), id: v.id("ipfsUploads"), ok: v.boolean() },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret)
+    await ctx.db.patch(args.id, { pinStatus: args.ok ? "verified" : "missing", checkedAt: Date.now() })
   },
 })

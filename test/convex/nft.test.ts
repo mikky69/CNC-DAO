@@ -15,12 +15,18 @@ async function member(t: T, role?: string): Promise<Member> {
   await t.mutation(api.wallets.verifyLink, { sessionToken: u.sessionToken, wallet: wallet.address, nonce: ch.nonce, signature: wallet.sign(ch.message) })
   return { ...u, wallet }
 }
-async function draft(t: T, u: Member) {
-  return (await t.mutation(api.trees.register, { sessionToken: u.sessionToken, name: "Neem", species: "Neem", location: "Lagos", lat: 6.5, lng: 3.3 }))!
+async function draft(t: T, u: Member, plantingDate = "2026-11-30") {
+  return (await t.mutation(api.trees.register, { sessionToken: u.sessionToken, name: "Neem", species: "Neem", location: "Lagos", lat: 6.5244321, lng: 3.3792123, plantingDate }))!
 }
+const addPhoto = (t: T, u: Member, treeId: Id<"trees">) =>
+  t.run(async (ctx) => {
+    const storageId = await ctx.storage.store(new Blob(["photo"]))
+    await ctx.db.insert("treeEvidence", { treeId, userId: u.user._id, kind: "photo", storageId, sha256: String(treeId), contentType: "image/png", size: 5, createdAt: "" })
+  })
 async function submitted(t: T, u: Member, replacesTreeId?: Id<"trees">) {
   const tree = await draft(t, u)
-  await t.mutation(api.server.submitTree, { serverSecret, userId: u.user._id, treeId: tree._id, metadataCid: "bafytree", evidenceHashHex: "cd".repeat(32), replacesTreeId })
+  await addPhoto(t, u, tree._id)
+  await t.mutation(api.server.submitTree, { serverSecret, userId: u.user._id, treeId: tree._id, evidenceHashHex: "cd".repeat(32), replacesTreeId })
   return tree._id
 }
 async function vote(t: T, hero: Member, treeId: Id<"trees">, approve = true) {
@@ -85,6 +91,41 @@ describe("Nature Hero verification", () => {
   it("drafts cannot be voted on", async () => {
     const d = await draft(t, planter)
     await expect(vote(t, h1, d._id)).rejects.toThrow("not been submitted")
+  })
+
+  it("a tree without evidence or a real planting date cannot be submitted", async () => {
+    const submit = (id: Id<"trees">) => t.mutation(api.server.submitTree, { serverSecret, userId: planter.user._id, treeId: id, evidenceHashHex: "cd" })
+    await expect(submit((await draft(t, planter))._id)).rejects.toThrow("evidence photo")
+    const undated = (await t.mutation(api.trees.register, { sessionToken: planter.sessionToken, name: "N", species: "N", location: "L", lat: 1, lng: 1 }))!
+    await addPhoto(t, planter, undated._id)
+    await expect(submit(undated._id)).rejects.toThrow("no planting date")
+    for (const bad of ["yesterday", "2026-13-01", "2999-01-01"]) await expect(draft(t, planter, bad)).rejects.toThrow("valid planting date")
+  })
+
+  it("reviewers get the exact location to visit; the public list does not", async () => {
+    expect((await t.query(api.trees.listPending, { sessionToken: h1.sessionToken }))[0]).toMatchObject({ lat: 6.5244321, lng: 3.3792123, alreadyReviewed: false })
+    expect((await t.query(api.trees.listAll, {}))[0]).toMatchObject({ lat: 6.5, lng: 3.4 })
+  })
+
+  it("a verified tree that loses an approver returns to the queue, and a third hero completes it", async () => {
+    await vote(t, h1, treeId)
+    await vote(t, h2, treeId)
+    const h3 = await member(t, "nature_hero")
+    expect(await t.query(api.trees.listPending, { sessionToken: h3.sessionToken })).toHaveLength(0)
+    await expect(vote(t, h3, treeId)).rejects.toThrow("no longer pending")
+    await t.run((ctx) => ctx.db.patch(h2.user._id, { role: "user" }))
+    expect(await t.query(api.trees.listPending, { sessionToken: h3.sessionToken })).toMatchObject([{ _id: treeId, status: "pending" }])
+    await expect(vote(t, h1, treeId)).rejects.toThrow("already reviewed")
+    expect(await vote(t, h3, treeId)).toMatchObject({ status: "verified", approvalsCount: 2 })
+    await joinClan(t, planter)
+    expect(await t.mutation(api.server.prepareCertificate, { serverSecret, userId: planter.user._id, treeId })).toMatchObject({ approvals: 2 })
+    expect(await t.query(api.stats.get, {})).toMatchObject({ verifiedTrees: 1, pendingTrees: 0 })
+  })
+
+  it("a removed hero's vote does not help a tree that is still in review", async () => {
+    await vote(t, h1, treeId)
+    await t.run((ctx) => ctx.db.patch(h1.user._id, { isActive: false }))
+    expect(await vote(t, h2, treeId)).toMatchObject({ status: "pending", approvalsCount: 1 })
   })
 
   it("an approval stops counting if that hero is removed before the certificate is minted", async () => {
@@ -265,7 +306,7 @@ describe("Tree Certificates", () => {
     await record(t, "A", "ipfs://m", "Holder")
     await expect(prepare()).rejects.toThrow("already has a certificate")
     expect((await certified("B")).certificateId).toBe("NTR-CERT-000002")
-    expect((await t.query(api.certificates.get, { asset: "A" }))!.approvers.sort()).toEqual(heroes.map((h) => h.wallet.address).sort())
+    expect((await t.query(api.certificates.get, { ref: "A" }))!.approvers.sort()).toEqual(heroes.map((h) => h.wallet.address).sort())
     expect((await t.query(api.stats.get, {})).mintedTrees).toBe(2)
   })
 
@@ -308,6 +349,69 @@ describe("Tree Certificates", () => {
     await move(buyer.wallet.address, 50)
     await move(planter.wallet.address, 40)
     expect(await t.query(api.certificates.mine, { sessionToken: buyer.sessionToken })).toMatchObject([{ asset: "A", currentHolder: buyer.wallet.address }])
+  })
+})
+
+describe("finding records", () => {
+  it("admins reach any NFT, however old, by address, email or wallet; ordinary users reach none", async () => {
+    const t = makeT()
+    const old = await member(t)
+    await joinClan(t, old)
+    const other = await member(t)
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 60; i++) await ctx.db.insert("clanMemberships", {
+        asset: `new-${i}`, userId: other.user._id, categoryId: 2, serial: i, wallet: "Z", metadataUri: "", status: "active", chainStatus: "active", feeLamports: 0, mintTx: "s", mintedAt: "", updatedAt: "",
+      })
+    })
+    const asset = `clan-${old.user._id}`
+    const admin = await signup(t, { role: "admin" })
+    const find = (search?: string, sessionToken = admin.sessionToken) => t.query(api.admin.findNftRecords, { sessionToken, search })
+    const newest = (await find()).clan
+    expect([newest.length, newest.some((m) => m.asset === asset)]).toEqual([50, false])
+    for (const q of [asset, ` ${old.email.toUpperCase()} `, old.wallet.address]) expect((await find(q)).clan.map((m) => m.asset)).toEqual([asset])
+    expect((await find("nothing")).clan).toEqual([])
+    await expect(find(asset, old.sessionToken)).rejects.toThrow("clan:moderate")
+    await t.mutation(api.clan.setStatus, { sessionToken: admin.sessionToken, asset, action: "revoke", reasonCode: 3, caseRef: "CASE-9" })
+    expect((await find(asset)).clan[0]).toMatchObject({
+      status: "revoked", onChain: false, member: { email: old.email, linkedWallet: old.wallet.address },
+      history: [{ from: "active", to: "revoked", reasonCode: 3, caseRef: "CASE-9", actor: admin.email }],
+    })
+  })
+
+  it("the public certificate record works by ID or address and holds nothing private", async () => {
+    const t = makeT()
+    const [planter, buyer, h1, h2] = [await member(t), await member(t), await member(t, "nature_hero"), await member(t, "nature_hero")]
+    await joinClan(t, planter)
+    const treeId = await submitted(t, planter)
+    for (const h of [h1, h2]) await vote(t, h, treeId)
+    await t.mutation(api.server.prepareCertificate, { serverSecret, userId: planter.user._id, treeId })
+    await reserve(t, { kind: "certificate", userId: planter.user._id, refId: treeId, asset: "A", metadataUri: "m" })
+    await record(t, "A", "m", planter.wallet.address)
+    const byId = await t.query(api.certificates.get, { ref: "ntr-cert-000001" })
+    expect(byId).toEqual(await t.query(api.certificates.get, { ref: "A" }))
+    expect(byId!.tree).toMatchObject({ species: "Neem", plantingDate: "2026-11-30", lat: 6.5 })
+    const text = JSON.stringify(byId)
+    for (const secret of ["6.52", "3.37", planter.email, planter.user._id, "alt\":"]) expect(text).not.toContain(secret)
+    expect(await t.query(api.certificates.get, { ref: "NTR-CERT-000002" })).toBeNull()
+    await t.mutation(api.server.setCertificateHolder, { serverSecret, asset: "A", holder: buyer.wallet.address, slot: 99 })
+    const admin = await signup(t, { role: "super_admin" })
+    for (const search of [buyer.email, "NTR-CERT-000001"]) {
+      expect((await t.query(api.admin.findNftRecords, { sessionToken: admin.sessionToken, search })).certificates).toMatchObject([{ asset: "A", wallet: buyer.wallet.address }])
+      expect(await t.query(api.refunds.listFees, { sessionToken: admin.sessionToken, search })).toMatchObject([{ asset: "A" }])
+    }
+  })
+
+  it("each stored file is recorded once and checked again only after a day", async () => {
+    const t = makeT()
+    const up = () => t.mutation(api.server.recordIpfsUpload, { serverSecret, cid: "c", kind: "image", sha256: "h", size: 1, provider: "p", pinStatus: "pinned" })
+    expect(await up()).toBe(await up())
+    const list = () => t.query(api.server.listUploadsToCheck, { serverSecret, limit: 20 })
+    const [file] = await list()
+    await t.mutation(api.server.markUploadChecked, { serverSecret, id: file._id, ok: false })
+    expect(await list()).toEqual([])
+    expect((await t.run((ctx) => ctx.db.get(file._id)))!.pinStatus).toBe("missing")
+    await t.run((ctx) => ctx.db.patch(file._id, { checkedAt: Date.now() - 25 * 60 * 60 * 1000 }))
+    expect(await list()).toHaveLength(1)
   })
 })
 

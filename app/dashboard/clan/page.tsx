@@ -28,6 +28,7 @@ export default function ClanIdentityPage() {
   const categories = useQuery(api.clan.listCategories, {}) ?? []
   const memberships = useQuery(api.clan.myMemberships, sessionToken ? { sessionToken } : "skip") ?? []
   const jobs = useQuery(api.clan.myGenerationJobs, sessionToken ? { sessionToken } : "skip") ?? []
+  const linked = useQuery(api.wallets.myWallet, sessionToken ? { sessionToken } : "skip")
   const mint = useMint()
   const [generating, setGenerating] = useState<number | null>(null)
   const [genError, setGenError] = useState<string | null>(null)
@@ -64,7 +65,7 @@ export default function ClanIdentityPage() {
           <h2 className="mb-3 text-lg font-bold text-foreground">Your Clan Identities</h2>
           <div className="grid gap-4 sm:grid-cols-3">
             {memberships.map((m) => (
-              <ClanBadgeCard key={m.asset} badge={m} clanName={categories.find((x) => x.categoryId === m.categoryId)?.name} />
+              <ClanBadgeCard key={m.asset} badge={m} linkedWallet={linked === undefined ? undefined : linked?.wallet ?? null} clanName={categories.find((x) => x.categoryId === m.categoryId)?.name} />
             ))}
           </div>
         </section>
@@ -77,7 +78,7 @@ export default function ClanIdentityPage() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             {categories.map((c) => {
-              const held = memberships.some((m) => m.categoryId === c.categoryId)
+              const held = memberships.find((m) => m.categoryId === c.categoryId)
               const active = jobs.find((j) => j.categoryId === c.categoryId && !["failed", "rejected", "minted"].includes(j.status))
               return (
                 <div key={c.categoryId} className="rounded-3xl border border-border bg-card p-5" data-testid={`clan-card-${c.name.toLowerCase()}`}>
@@ -91,7 +92,11 @@ export default function ClanIdentityPage() {
                   </div>
                   <div className="mt-4">
                     {held ? (
-                      <span className="text-xs font-semibold text-[#1db954]">You hold this Clan Identity</span>
+                      held.status === "revoked" ? (
+                        <span className="text-xs font-semibold text-red-500">Your recognition in this clan is revoked</span>
+                      ) : (
+                        <span className="text-xs font-semibold text-[#1db954]">You hold this Clan Identity</span>
+                      )
                     ) : !c.enabled ? (
                       <span className="text-xs text-muted-foreground">Not open for minting</span>
                     ) : c.remaining === 0 ? (

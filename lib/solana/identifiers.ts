@@ -1,5 +1,5 @@
 /**
- * Deterministic, collision-resistant identifiers (documented in docs/nft-architecture.md).
+ * Deterministic, collision-resistant identifiers (see docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md).
  * Pure functions usable in browser and server.
  */
 import { sha256 } from "@noble/hashes/sha256"

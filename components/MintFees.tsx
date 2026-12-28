@@ -8,8 +8,8 @@ import { naturreApi, signAndSendRefund, type PreparedRefund } from "@/lib/solana
 import { explorerUrl } from "@/lib/solana/config"
 
 /** Paid mint fees and refunds. A refund needs a super admin here and the treasury wallet's signature. */
-export function MintFees({ sessionToken }: { sessionToken: string }) {
-  const fees = useQuery(api.refunds.listFees, { sessionToken }) ?? []
+export function MintFees({ sessionToken, search }: { sessionToken: string; search: string }) {
+  const fees = useQuery(api.refunds.listFees, { sessionToken, search }) ?? []
   const { connection } = useConnection()
   const wallet = useWallet()
   const [busy, setBusy] = useState<string | null>(null)

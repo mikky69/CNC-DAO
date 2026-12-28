@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { explorerUrl } from "@/lib/solana/config"
@@ -27,7 +28,7 @@ export type CertificateSummary = {
 
 /** A Tree Certificate with its status history. The explorer link shows the live NFT. */
 export function CertificateCard({ c, viewerWallet }: { c: CertificateSummary; viewerWallet?: string | null }) {
-  const detail = useQuery(api.certificates.get, { asset: c.asset })
+  const detail = useQuery(api.certificates.get, { ref: c.asset })
   const transferred = c.currentHolder !== c.initialHolder
   const youHold = viewerWallet && viewerWallet === c.currentHolder
   return (
@@ -75,6 +76,7 @@ export function CertificateCard({ c, viewerWallet }: { c: CertificateSummary; vi
           <span>Issued</span>
           <span className="text-foreground">{new Date(c.issuedAt).toLocaleString()}</span>
         </div>
+        <Link href={`/verify?ref=${c.certificateId}`} className="block font-bold text-[#1db954] hover:underline">Public verification page</Link>
       </div>
       {detail?.history && detail.history.length > 0 && (
         <div className="mt-3 border-t border-border pt-3">

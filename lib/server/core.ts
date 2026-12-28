@@ -21,7 +21,7 @@ import { MEMO_PROGRAM_ID, MPL_CORE_PROGRAM_ID } from "../solana/config"
 /**
  * Metaplex Core access. Naturre deploys no program of its own: every NFT is an
  * asset of the public Core program, created with the Naturre mint authority's
- * signature. See docs/nft-architecture.md for what Core enforces and what the
+ * signature. See docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md for what Core enforces and what the
  * backend enforces.
  */
 
@@ -162,17 +162,23 @@ export async function readAssets(
 }
 
 /**
- * Finds the transaction that created an asset (the oldest one touching its
- * address) and the payment it actually made. `null` while RPC history lags.
+ * Finds the transaction that created an asset and the payment it actually made.
+ * `null` while RPC history lags. Anyone can mention the address in a
+ * transaction of their own, even before the mint, so the mint is recognised by
+ * the asset key's signature: only the server has that key, and it signs mints only.
  */
 export async function findMintTransaction(chain: Chain, asset: string) {
   const sigs = await chain.connection.getSignaturesForAddress(new PublicKey(asset), {}, "finalized")
-  const mint = sigs.filter((s) => !s.err).pop()
-  const tx = mint && (await chain.connection.getTransaction(mint.signature, { commitment: "finalized", maxSupportedTransactionVersion: 0 }))
-  if (!mint || !tx) return null
-  const [payment] = Transaction.populate(tx.transaction.message as Message, tx.transaction.signatures).instructions
-  const { fromPubkey, toPubkey, lamports } = SystemInstruction.decodeTransfer(payment)
-  return { signature: mint.signature, slot: mint.slot, wallet: fromPubkey.toBase58(), treasury: toPubkey.toBase58(), feeLamports: Number(lamports) }
+  for (const { signature, slot } of sigs.filter((s) => !s.err).reverse()) {
+    const tx = await chain.connection.getTransaction(signature, { commitment: "finalized", maxSupportedTransactionVersion: 0 })
+    if (!tx) return null
+    if (tx.version !== "legacy") continue // mints are always legacy transactions
+    const { signatures, instructions } = Transaction.populate(tx.transaction.message as Message, tx.transaction.signatures)
+    if (!signatures.some((s) => s.publicKey.toBase58() === asset)) continue
+    const { fromPubkey, toPubkey, lamports } = SystemInstruction.decodeTransfer(instructions[0])
+    return { signature, slot, wallet: fromPubkey.toBase58(), treasury: toPubkey.toBase58(), feeLamports: Number(lamports) }
+  }
+  return null
 }
 
 async function sendAsAuthority(chain: Chain, ixs: TransactionInstruction[], extra: Keypair[] = []) {
@@ -188,7 +194,8 @@ async function sendAsAuthority(chain: Chain, ixs: TransactionInstruction[], extr
 /** Mirrors a moderation status onto the asset so third parties can read it from chain. */
 export async function writeStatus(chain: Chain, asset: string, collection: string, status: string): Promise<string | null> {
   const current = (await readAssets(chain, [asset], "confirmed")).assets[0]
-  if (!current || current === "burned") return null
+  if (!current) throw new Error(`Asset ${asset} could not be read`) // a lagging RPC node, not a burn
+  if (current === "burned") return null
   const attributeList = [...current.attributes.filter((a) => a.key !== "status"), { key: "status", value: status }]
   const ixs = updatePlugin(chain.umi, {
     asset: publicKey(asset),

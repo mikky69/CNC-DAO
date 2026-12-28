@@ -1,7 +1,8 @@
 # CNC DAO — Architecture
 
 This document describes how the CNC DAO app is built today and how the pieces
-fit together. NFTs are covered in [docs/nft-architecture.md](docs/nft-architecture.md).
+fit together. NFTs are covered in the
+[blockchain integration guide](docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md).
 
 ---
 
@@ -65,6 +66,7 @@ app/
   connect-wallet/page.tsx    Wallet sign-in with a signed message
   auth/page.tsx              Email/password login + register  → Convex
   contact/page.tsx           Contact form (not yet wired)
+  verify/page.tsx            Public Tree Certificate check
   privacy-policy/page.tsx
   dashboard/
     page.tsx                 Overview (stats, quick links, recent trees)
@@ -93,13 +95,14 @@ convex/
   campaigns.ts               Campaign CRUD
   wallets.ts                 Wallet linking and sign-in challenges
   clan.ts / certificates.ts  Clan Identity and Tree Certificate queries, moderation
+  admin.ts / refunds.ts      NFT search and history, mint fee refunds
   server.ts                  Functions only the Next.js server may call
   _generated/                Generated API types (run `npx convex codegen`)
 lib/
   server/                    Server-only: Core minting, metadata, IPFS, artwork
   mockAuth.ts                Browser profile cache and in-memory access token
-  useAuth.ts                 useIsAuthenticated() hook
-  registeredTrees.ts         Seed trees + legacy localStorage tree helpers
+  useAuth.ts                 Hooks: signed-in user, session status and token
+  registeredTrees.ts         Tree type and map projection helper
   badges.ts                  Badge computation (from session + local trees)
 ```
 
@@ -146,7 +149,7 @@ Next.js server can call them.
 Users sign in with email and password, Google, or a signed wallet message. The
 session lives in an httpOnly cookie; the page holds a 15-minute access token in
 memory. New accounts always start as `user`. Details:
-[docs/auth-and-identity.md](docs/auth-and-identity.md).
+[security section of the guide](docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md#18-security).
 
 ---
 
@@ -180,7 +183,7 @@ Pages hide what a role cannot use, and Convex enforces the same rules.
 
 ## 7. Known gaps
 
-- Devnet only. Steps for Mainnet: [docs/mainnet-prerequisites.md](docs/mainnet-prerequisites.md).
+- Devnet only. Steps for Mainnet: [guide, section 21](docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md#21-preparing-mainnet).
 - Live video evidence and certificate benefits are not built.
 
 ---

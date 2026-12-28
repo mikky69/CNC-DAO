@@ -55,7 +55,7 @@ export function serverEnv(): ServerEnv {
   const cluster = (process.env.NEXT_PUBLIC_SOLANA_CLUSTER ?? "localnet") as ServerEnv["cluster"]
   if (!["localnet", "devnet", "mainnet-beta"].includes(cluster)) throw new ConfigError("NEXT_PUBLIC_SOLANA_CLUSTER is invalid")
   if (cluster === "mainnet-beta" && process.env.NATURRE_ALLOW_MAINNET !== "true") {
-    throw new ConfigError("mainnet-beta requires NATURRE_ALLOW_MAINNET=true (see docs/mainnet-prerequisites.md)")
+    throw new ConfigError("mainnet-beta requires NATURRE_ALLOW_MAINNET=true (see docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md)")
   }
   const rpcUrl =
     process.env.SOLANA_RPC_URL ??

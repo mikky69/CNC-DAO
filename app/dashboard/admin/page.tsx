@@ -3,6 +3,7 @@
 import { ipfsUrl } from "@/lib/ipfs"
 import { useState } from "react"
 import { useMutation, useQuery } from "convex/react"
+import type { FunctionReturnType } from "convex/server"
 import { api } from "@/convex/_generated/api"
 import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { naturreApi } from "@/lib/solana/client"
@@ -23,13 +24,42 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
+type NftRecord = FunctionReturnType<typeof api.admin.findNftRecords>["clan" | "certificates"][number]
+
+/** Who holds an NFT, whether its status has reached the chain, and everything that was done to it. */
+function RecordDetails({ r }: { r: NftRecord }) {
+  const { member } = r
+  return (
+    <details className="w-full text-[11px] text-muted-foreground">
+      <summary className="cursor-pointer">
+        {member.email ?? member.name ?? "Wallet account"} · {r.onChain ? "status on chain" : "on-chain update queued"} · {r.history.length} change{r.history.length === 1 ? "" : "s"}
+      </summary>
+      <div className="mt-1 space-y-1 break-all border-l border-border pl-3">
+        <div>NFT <a className="font-mono text-[#1db954] hover:underline" href={explorerUrl("address", r.asset)} target="_blank" rel="noopener noreferrer">{r.asset}</a></div>
+        <div>Held in <span className="font-mono">{r.wallet || "no wallet (burned)"}</span></div>
+        <div>Member&apos;s linked wallet <span className="font-mono">{member.linkedWallet ?? "none"}</span></div>
+        <div>Minted in <a className="font-mono text-[#1db954] hover:underline" href={explorerUrl("tx", r.mintTx)} target="_blank" rel="noopener noreferrer">{r.mintTx.slice(0, 16)}…</a></div>
+        {r.history.map((h) => (
+          <div key={h.seq}>
+            {new Date(h.timestamp).toLocaleString()}: {h.from.replace("_", " ")} → {h.to.replace("_", " ")} by {h.actor}, reason {h.reasonCode}, case {h.caseRef}
+            {h.txSignature && <> · <a className="font-mono text-[#1db954] hover:underline" href={explorerUrl("tx", h.txSignature)} target="_blank" rel="noopener noreferrer">{h.txSignature.slice(0, 8)}…</a></>}
+          </div>
+        ))}
+      </div>
+    </details>
+  )
+}
+
 export default function AdminPage() {
   const user = useSessionUser()
   const sessionToken = useSessionToken()
   const isAdmin = user?.role === "admin" || user?.role === "super_admin"
   const jobs = useQuery(api.clan.listJobsForReview, isAdmin && sessionToken ? { sessionToken } : "skip") ?? []
-  const memberships = useQuery(api.clan.gallery, { limit: 100 }) ?? []
-  const certificates = useQuery(api.certificates.list, { limit: 100 }) ?? []
+  const [draftSearch, setDraftSearch] = useState("")
+  const [search, setSearch] = useState("")
+  const records = useQuery(api.admin.findNftRecords, isAdmin && sessionToken ? { sessionToken, search } : "skip")
+  const memberships = records?.clan ?? []
+  const certificates = records?.certificates ?? []
   const users = useQuery(api.users.listUsers, isAdmin && sessionToken ? { sessionToken } : "skip") ?? []
   const audit = useQuery(api.users.listAuditLog, isAdmin && sessionToken ? { sessionToken, limit: 50 } : "skip")
   const reviewJob = useMutation(api.clan.reviewJob)
@@ -99,9 +129,6 @@ export default function AdminPage() {
               </span>
             </div>
           ))}
-          <div className="mt-2 text-[11px] text-muted-foreground">
-            Certificates: {certificates.length} · Clan badges: {memberships.length}
-          </div>
         </Section>
 
         <Section title="Nature Heroes">
@@ -137,6 +164,19 @@ export default function AdminPage() {
         </div>
       </Section>
 
+      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(draftSearch.trim()) }}>
+        <input
+          aria-label="Find an NFT"
+          value={draftSearch}
+          onChange={(e) => setDraftSearch(e.target.value)}
+          placeholder="NFT address, certificate ID, wallet or member email"
+          className="min-w-0 flex-1 rounded-xl border border-border bg-background px-4 py-2 text-xs"
+        />
+        <button className="rounded-full bg-[#1db954] px-4 py-2 text-xs font-bold text-black">Find NFT</button>
+        {search && <button type="button" onClick={() => { setSearch(""); setDraftSearch("") }} className="rounded-full border border-border px-4 py-2 text-xs">Show newest</button>}
+      </form>
+      <p className="!mt-2 text-[11px] text-muted-foreground">{search ? `Results for “${search}”` : "Showing the 50 newest of each kind. Search to reach any other."}</p>
+
       <Section title="Clan memberships">
         <div className="space-y-1.5">
           {memberships.map((m) => (
@@ -154,6 +194,7 @@ export default function AdminPage() {
                   Revoke recognition
                 </button>
               )}
+              <RecordDetails r={m} />
             </div>
           ))}
         </div>
@@ -161,7 +202,7 @@ export default function AdminPage() {
 
       {user.role === "super_admin" && (
         <Section title="Mint fees">
-          <MintFees sessionToken={sessionToken!} />
+          <MintFees sessionToken={sessionToken!} search={search} />
         </Section>
       )}
 
@@ -189,6 +230,7 @@ export default function AdminPage() {
                 <option value="revoke">Revoke</option>
                 <option value="restore">Restore</option>
               </select>
+              <RecordDetails r={c} />
             </div>
           ))}
         </div>

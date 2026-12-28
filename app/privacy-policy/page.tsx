@@ -9,7 +9,7 @@ const sections = [
   },
   {
     title: "How it's used",
-    body: "When a verified tree's certificate is prepared, its public details (name, species, planting date, region, community and approximate location) are published to IPFS, and the certificate itself is recorded on the Solana blockchain. Both are public by design. Exact GPS, evidence photos and your email are not published. Contact form submissions are used only to respond to your inquiry.",
+    body: "When a verified tree's certificate is prepared, its public details (name, species, planting date, region, community, approximate location and the public photo you chose) are published to IPFS, and the certificate itself is recorded on the Solana blockchain. Both are public by design. Exact GPS, evidence photos and your email are not published. Contact form submissions are used only to respond to your inquiry.",
   },
   {
     title: "On-chain data is permanent",

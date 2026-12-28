@@ -19,10 +19,10 @@ export const REQUIRED_VOTES = 2
  * function lets a user or admin set `status` directly.
  */
 
-/** Public location precision: 1 decimal place (~11 km). See docs/privacy-location.md. */
+/** Public location precision: 1 decimal place (~11 km). See docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md. */
 export const PUBLIC_COORD_DECIMALS = 1
 
-function coarse(n: number) {
+export function coarse(n: number) {
   const f = 10 ** PUBLIC_COORD_DECIMALS
   return Math.round(n * f) / f
 }
@@ -97,6 +97,11 @@ export const register = mutation({
     for (const [k, max] of [["name", 120], ["species", 120], ["location", 200]] as const) {
       if (!args[k].trim() || args[k].length > max) throw new ConvexError(`Invalid ${k}`)
     }
+    if (args.plantingDate !== undefined) {
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(args.plantingDate) ? Date.parse(args.plantingDate) : NaN
+      // One day of slack for time zones ahead of UTC.
+      if (Number.isNaN(day) || day > Date.now() + 24 * 60 * 60 * 1000) throw new ConvexError("Enter a valid planting date that is not in the future")
+    }
     if (args.imageUrl && args.imageUrl.length > 2_000_000) throw new ConvexError("Image is too large")
     await rateLimit(ctx, `tree:register:${user._id}`, 50, 24 * 60 * 60 * 1000)
 
@@ -149,29 +154,22 @@ export const listAll = query({
   },
 })
 
-export const getPublic = query({
-  args: { treeId: v.id("trees") },
-  handler: async (ctx, args) => {
-    const tree = await ctx.db.get(args.treeId)
-    return tree ? toPublicTree(tree) : null
-  },
-})
-
-/** Reviewer queue: submitted trees awaiting votes, with the viewer's own vote state. */
+/**
+ * Reviewer queue with precise coordinates and the viewer's own vote state.
+ * A verified tree comes back as pending if a Hero who approved it was removed.
+ */
 export const listPending = query({
   args: { sessionToken: v.string() },
   handler: async (ctx, args) => {
     const { user } = await requireCapability(ctx, args.sessionToken, "tree:review")
-    const rows = await ctx.db
-      .query("trees")
-      .withIndex("by_status", (q) => q.eq("status", "pending"))
-      .order("desc")
-      .collect()
+    const byStatus = (status: "pending" | "verified") => ctx.db.query("trees").withIndex("by_status", (q) => q.eq("status", status)).order("desc").collect()
+    const rows = await byStatus("pending")
+    for (const t of await byStatus("verified")) if (await lacksApprovals(ctx, t)) rows.push(t)
     const mine = await ctx.db.query("validations").withIndex("by_validatorId", (q) => q.eq("validatorId", user._id)).collect()
     const voted = new Set(mine.map((m) => m.treeId))
     return rows
       .filter((t) => t.registrationStatus === "submitted")
-      .map((t) => ({ ...toPrivateTree(t), isOwn: t.userId === user._id, alreadyReviewed: voted.has(t._id) }))
+      .map((t) => ({ ...toPrivateTree(t), status: "pending" as const, isOwn: t.userId === user._id, alreadyReviewed: voted.has(t._id) }))
   },
 })
 
@@ -185,7 +183,7 @@ async function assertMayVote(ctx: QueryCtx, sessionToken: string, treeId: Id<"tr
   if (!link) throw new ConvexError("Link your wallet before reviewing trees")
   const tree = await ctx.db.get(treeId)
   if (!tree || tree.registrationStatus !== "submitted") throw new ConvexError("This tree has not been submitted for review")
-  if (tree.status !== "pending") throw new ConvexError("This tree is no longer pending")
+  if (tree.status !== "pending" && !(await lacksApprovals(ctx, tree))) throw new ConvexError("This tree is no longer pending")
   if (tree.userId === user._id || tree.walletAddress === link.wallet) throw new ConvexError("You cannot review your own tree")
   const votes = await ctx.db.query("validations").withIndex("by_treeId", (q) => q.eq("treeId", treeId)).collect()
   if (votes.some((x) => x.validatorId === user._id || x.validatorWallet === link.wallet)) {
@@ -233,12 +231,14 @@ export const submitReview = mutation({
       signature: args.signature,
       createdAt: now,
     })
-    const approvalsCount = votes.filter((x) => x.approved).length + (approve ? 1 : 0)
+    const approvalsCount = (await countingApprovals(ctx, tree)).length
     const rejectionsCount = votes.filter((x) => !x.approved).length + (approve ? 0 : 1)
     const status = approvalsCount >= REQUIRED_VOTES ? "verified" : rejectionsCount >= REQUIRED_VOTES ? "rejected" : "pending"
     await ctx.db.patch(tree._id, { approvalsCount, rejectionsCount, status, verifiedAt: status === "verified" ? now : undefined })
-    if (status !== "pending") await bumpStat(ctx, "pending_trees", -1)
-    if (status === "verified") await bumpStat(ctx, "verified_trees", 1)
+    for (const s of ["pending", "verified"] as const) {
+      const delta = Number(status === s) - Number(tree.status === s)
+      if (delta) await bumpStat(ctx, `${s}_trees`, delta)
+    }
     return { status, approvalsCount, rejectionsCount }
   },
 })
@@ -258,6 +258,10 @@ export async function countingApprovals(ctx: QueryCtx, tree: Doc<"trees">) {
   }
   return [...valid.values()]
 }
+
+/** Verified by vote, but a Hero who approved it has since been removed. */
+const lacksApprovals = async (ctx: QueryCtx, tree: Doc<"trees">) =>
+  tree.status === "verified" && (await countingApprovals(ctx, tree)).length < REQUIRED_VOTES
 
 /** Precise record for the owner or a reviewer. */
 export const getPrivate = query({

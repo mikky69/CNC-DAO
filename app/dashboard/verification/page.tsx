@@ -65,7 +65,13 @@ export default function TreeVerificationPage() {
   const { review, busyId: actionLoadingId, error: reviewError } = useTreeReview()
 
   // Use allTrees for verifiers or myTrees for regular users
-  const sourceTrees = isVerifier ? allTrees : myTrees
+  // Reviewers get exact coordinates for trees awaiting review, because they visit them in person.
+  const queue = useQuery(api.trees.listPending, isVerifier && sessionToken ? { sessionToken } : "skip")
+  const sourceTrees = useMemo(() => {
+    if (!isVerifier) return myTrees
+    const byId = new Map((queue ?? []).map((t) => [t._id, t]))
+    return allTrees.map((t) => byId.get(t._id) ?? t)
+  }, [isVerifier, myTrees, allTrees, queue])
 
   // Filtered list based on active tab and search query
   const filteredTrees = useMemo(() => {
@@ -406,7 +412,7 @@ export default function TreeVerificationPage() {
 
                       {isVerifier ? (
                         <>
-                          {canVote && t.status === "pending" && t.registrationStatus === "submitted" && !isOwner && (
+                          {canVote && t.status === "pending" && t.registrationStatus === "submitted" && !isOwner && !(t as any).alreadyReviewed && (
                             <button
                               disabled={isLoading}
                               onClick={() => review(t, true)}
@@ -591,7 +597,7 @@ export default function TreeVerificationPage() {
                     <span className="text-xs font-medium text-muted-foreground">Status is set by two Nature Hero votes</span>
                   )}
 
-                  {canVote && selectedTree.status === "pending" && selectedTree.registrationStatus === "submitted" && (
+                  {canVote && selectedTree.status === "pending" && selectedTree.registrationStatus === "submitted" && !selectedTree.alreadyReviewed && !selectedTree.isOwn && (
                     <>
                     <button
                       disabled={actionLoadingId === selectedTree._id}

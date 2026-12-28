@@ -68,16 +68,6 @@ export function useSessionStatus(): SessionStatus {
   return s
 }
 
-/** True while a session exists (or is still being restored from the cookie, to avoid redirect flicker). */
-export function useIsAuthenticated() {
-  const { status } = useSession()
-  const token = useSessionToken()
-  const session = useSessionStatus()
-  if (status === "loading" || session === "loading") return true
-  if (status === "authenticated" && !token) return true // bridge in progress
-  return Boolean(token)
-}
-
 /**
  * The current user, resolved server-side from the session token via
  * `users.me`. The local cache is shown only while the query is loading; an

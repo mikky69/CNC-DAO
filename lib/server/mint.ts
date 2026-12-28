@@ -9,6 +9,7 @@ import { HttpError, type RequestUser } from "./context"
 import { LAPSE_MARGIN, assetKeypair, buildMintTx, findMintTransaction, hasLapsed, openChain, readAssets, writeStatus, type Attribute, type Chain } from "./core"
 import type { ServerEnv } from "./env"
 import { loadMintAuthority } from "./identity"
+import { ipfsProvider } from "./ipfs"
 import { solPrice, usdToLamports } from "./price"
 
 /** Minting: prepare a transaction, settle its outcome from chain, keep statuses in step. */
@@ -186,10 +187,34 @@ export async function syncStatuses(env: ServerEnv, c: ConvexHttpClient, only?: s
   return rows.length
 }
 
-/** One full pass: open mints, open refunds, status updates, certificate owners. */
+/** Owner and status straight from chain. Also refreshes the stored owner, so a lookup never leaves it stale. */
+export async function liveCertificate(env: ServerEnv, c: ConvexHttpClient, asset: string) {
+  const { slot, assets } = await readAssets(mintChain(env), [asset])
+  const a = assets[0]
+  if (!a) throw new HttpError(503, "The network could not be read just now. Please try again.")
+  const owner = a === "burned" ? "" : a.owner
+  await c.mutation(api.server.setCertificateHolder, { serverSecret: env.serverSecret, asset, holder: owner, slot })
+  const genuine = a === "burned" || a.collection === collectionKeypair(env, "certificate").publicKey.toBase58()
+  return { owner: owner || null, burned: a === "burned", genuine, status: a === "burned" ? null : a.attributes.find((x) => x.key === "status")?.value ?? null }
+}
+
+/** Reads stored files back and compares them with their recorded hash. Returns how many are missing or wrong. */
+async function checkFiles(env: ServerEnv, c: ConvexHttpClient) {
+  const ipfs = ipfsProvider(env)
+  if (!ipfs.enabled) return 0
+  let missing = 0
+  for (const f of await c.query(api.server.listUploadsToCheck, { serverSecret: env.serverSecret, limit: 20 })) {
+    const ok = await ipfs.verify(f.cid, f.sha256).catch(() => false)
+    if (!ok) missing++
+    await c.mutation(api.server.markUploadChecked, { serverSecret: env.serverSecret, id: f._id, ok })
+  }
+  return missing
+}
+
+/** One full pass: open mints, open refunds, status updates, certificate owners, stored files. */
 export async function reconcile(env: ServerEnv, c: ConvexHttpClient) {
   const chain = mintChain(env)
-  const report = { confirmed: 0, expired: 0, pending: 0, refundsPaid: 0, statuses: 0, holdersChanged: 0, errors: [] as string[] }
+  const report = { confirmed: 0, expired: 0, pending: 0, refundsPaid: 0, statuses: 0, holdersChanged: 0, filesMissing: 0, errors: [] as string[] }
   for (const rec of await c.query(api.server.listOpenMints, { serverSecret: env.serverSecret })) {
     try {
       report[await settleMint(env, c, chain, rec)]++
@@ -219,6 +244,8 @@ export async function reconcile(env: ServerEnv, c: ConvexHttpClient) {
     await c.mutation(api.server.setCertificateHolder, { serverSecret: env.serverSecret, asset: certs[i].asset, holder, slot })
     report.holdersChanged++
   }
+  report.filesMissing = await checkFiles(env, c)
+  if (report.filesMissing) report.errors.push(`${report.filesMissing} stored file(s) could not be read back`)
   return report
 }
 

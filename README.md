@@ -36,7 +36,7 @@ A regenerative-finance decentralized application (ReFi) connecting real-world co
 - **Campaign Actions:** Users can join active campaigns directly; admins can delete or moderate obsolete campaigns.
 
 ### 4. Proof-of-Stewardship NFT Gallery (`/dashboard/nft`)
-- Visual gallery displaying minted tree stewardship NFTs with IPFS metadata hashes, tree species, planting dates, and GPS coordinates.
+- Visual gallery displaying minted tree stewardship NFTs with their metadata, species, planting dates and approximate locations. Anyone can check a certificate at `/verify`.
 
 ### 5. Authentication & Profile Management
 - **Universal Session Handling:** Supports Google OAuth (NextAuth), email/password login and registration with Convex, and wallet connection.
@@ -143,12 +143,13 @@ npm run test:convex    # Convex rules, in memory
 npm run test:chain     # real Metaplex Core on a local validator (needs the Solana CLI)
 npm run nft:setup      # create the three collections (localnet or Devnet)
 npm run test:live      # full mint flow on localnet or Devnet
+npm run test:browser   # the same journey through the interface in Chrome, on Devnet
 npm run nft:reconcile  # settle mints, refunds, statuses and certificate owners
 ```
 
 On a small machine add `-- --maxWorkers=1` to the test commands.
 
-Docs: [NFT architecture](docs/nft-architecture.md) · [metadata and storage](docs/metadata.md) · [accounts and wallets](docs/auth-and-identity.md) · [location privacy](docs/privacy-location.md) · [security](docs/security-and-risks.md) · [before Mainnet](docs/mainnet-prerequisites.md)
+Everything about the NFTs, from setup to Mainnet, is in the [blockchain integration guide](docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md). The app itself is described in [architecture.md](architecture.md).
 
 ---
 

@@ -70,7 +70,6 @@ export default defineSchema({
     locationCommitmentHex: v.optional(v.string()),
     /** Private salt for the location commitment. Never returned publicly. */
     locationSalt: v.optional(v.string()),
-    publicMetadataCid: v.optional(v.string()),
     // Verification by Nature Heroes
     registrationStatus: v.optional(v.string()), // draft | submitted
     submittedAt: v.optional(v.string()),
@@ -302,6 +301,7 @@ export default defineSchema({
     updatedAt: v.string(),
   })
     .index("by_asset", ["asset"])
+    .index("by_certificateNumber", ["certificateNumber"])
     .index("by_treeId", ["treeId"])
     .index("by_userId", ["userId"])
     .index("by_currentHolder", ["currentHolder"]),
@@ -389,11 +389,14 @@ export default defineSchema({
     sha256: v.string(),
     size: v.number(),
     provider: v.string(),
-    pinStatus: v.string(), // pinned | unverified | failed
+    pinStatus: v.string(), // pinned | verified | missing
+    /** When the stored file was last read back and compared with its hash. */
+    checkedAt: v.optional(v.number()),
     refType: v.optional(v.string()),
     refId: v.optional(v.string()),
     createdAt: v.string(),
   })
     .index("by_cid", ["cid"])
+    .index("by_checkedAt", ["checkedAt"])
     .index("by_sha256", ["sha256"]),
 })

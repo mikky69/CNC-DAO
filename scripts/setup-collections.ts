@@ -14,7 +14,7 @@ import { collectionKeypair, mintChain } from "../lib/server/mint"
 
 async function main() {
   const env = serverEnv()
-  if (env.cluster === "mainnet-beta" && process.argv[2] !== "--mainnet") throw new Error("Refusing mainnet-beta without --mainnet (see docs/mainnet-prerequisites.md)")
+  if (env.cluster === "mainnet-beta" && process.argv[2] !== "--mainnet") throw new Error("Refusing mainnet-beta without --mainnet (see docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md)")
   const c = convex(env)
   const chain = mintChain(env)
   const ipfs = ipfsProvider(env)

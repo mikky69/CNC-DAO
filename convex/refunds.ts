@@ -3,6 +3,7 @@ import type { Doc } from "./_generated/dataModel"
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
 import { assertServerSecret, audit, requireCapability } from "./lib/auth"
 import { assertReason } from "./lib/nftStatus"
+import { findNfts } from "./lib/nftSearch"
 
 /** Mint fee refunds: who may ask, for what, and at most once. Building and settling happen in lib/server/refund.ts. */
 
@@ -80,12 +81,18 @@ export const listOpen = query({
   },
 })
 
-/** Recent paid mints and their refund state, for the admin page. */
+/** Paid mints and their refund state, for the admin page: the newest, or those matching a search. */
 export const listFees = query({
-  args: { sessionToken: v.string() },
+  args: { sessionToken: v.string(), search: v.optional(v.string()) },
   handler: async (ctx, args) => {
     await requireCapability(ctx, args.sessionToken, "fee:refund")
-    const mints = await ctx.db.query("mintRecords").withIndex("by_status", (q) => q.eq("status", "confirmed")).order("desc").take(100)
+    let mints: Doc<"mintRecords">[] = []
+    if (args.search?.trim()) {
+      const found = await findNfts(ctx, args.search)
+      for (const { asset } of [...found.clan, ...found.certificates]) {
+        mints.push(...(await ctx.db.query("mintRecords").withIndex("by_asset", (q) => q.eq("asset", asset)).collect()).filter((m) => m.status === "confirmed"))
+      }
+    } else mints = await ctx.db.query("mintRecords").withIndex("by_status", (q) => q.eq("status", "confirmed")).order("desc").take(50)
     return Promise.all(
       mints.map(async (m) => {
         const r = await refundFor(ctx, m.asset)

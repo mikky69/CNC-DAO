@@ -16,7 +16,7 @@ export type ClanBadge = {
 const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`
 
 /** A minted Clan Identity badge, rendered from its metadata URI (IPFS). */
-export function ClanBadgeCard({ badge, clanName }: { badge: ClanBadge; clanName?: string }) {
+export function ClanBadgeCard({ badge, clanName, linkedWallet }: { badge: ClanBadge; clanName?: string; linkedWallet?: string | null }) {
   const meta = useIpfsJson(badge.metadataUri)
   const img = ipfsUrl(meta.data?.image)
   const revoked = badge.status === "revoked"
@@ -63,6 +63,10 @@ export function ClanBadgeCard({ badge, clanName }: { badge: ClanBadge; clanName?
           <span>Holder</span>
           <span className="font-mono text-foreground">{short(badge.wallet)}</span>
         </div>
+        {revoked && <p className="text-red-500">Recognition revoked. Your membership history is kept.</p>}
+        {linkedWallet !== undefined && linkedWallet !== badge.wallet && (
+          <p className="text-[#f0a830]">Membership kept. This badge is not in your linked wallet.</p>
+        )}
       </div>
     </div>
   )

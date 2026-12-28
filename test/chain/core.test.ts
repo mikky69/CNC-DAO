@@ -8,7 +8,7 @@ import { spawn, type ChildProcess } from "node:child_process"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { Connection, Keypair, LAMPORTS_PER_SOL, SystemProgram, Transaction } from "@solana/web3.js"
+import { Connection, Keypair, LAMPORTS_PER_SOL, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js"
 import { addPlugin, burn, fetchCollectionV1, removePlugin, transfer, update, updatePlugin, type AssetV1 } from "@metaplex-foundation/mpl-core"
 import { createSignerFromKeypair, publicKey, signerIdentity } from "@metaplex-foundation/umi"
 import { fromWeb3JsKeypair } from "@metaplex-foundation/umi-web3js-adapters"
@@ -210,6 +210,24 @@ describe("Tree Certificate on Metaplex Core", () => {
       if (!found) await new Promise((r) => setTimeout(r, 500))
     }
     expect(found).toMatchObject({ wallet: bob.publicKey.toBase58(), treasury: FEE.treasury, feeLamports: FEE.lamports })
+  })
+
+  it("is not misled by a transaction that mentioned the address before the mint", async () => {
+    const early = assetKeypair(SEED, "clan", "bob:early")
+    const pay = SystemProgram.transfer({ fromPubkey: bob.publicKey, toPubkey: alice.publicKey, lamports: 1 })
+    pay.keys.push({ pubkey: early.publicKey, isSigner: false, isWritable: false })
+    await sendAndConfirmTransaction(chain.connection, new Transaction().add(pay), [bob], { commitment: "confirmed" })
+    const signature = await submit(await request({ asset: early, owner: bob.publicKey.toBase58() }), bob)
+    let found = null
+    for (let i = 0; i < 40 && !found; i++) {
+      found = await findMintTransaction(chain, early.publicKey.toBase58())
+      if (!found) await new Promise((r) => setTimeout(r, 500))
+    }
+    expect(found).toMatchObject({ signature, wallet: bob.publicKey.toBase58(), feeLamports: FEE.lamports })
+  })
+
+  it("a status write to an unreadable asset fails instead of counting as done", async () => {
+    await expect(writeStatus(chain, Keypair.generate().publicKey.toBase58(), clan, "revoked")).rejects.toThrow("could not be read")
   })
 })
 

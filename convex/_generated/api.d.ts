@@ -8,11 +8,13 @@
  * @module
  */
 
+import type * as admin from "../admin.js";
 import type * as bootstrap from "../bootstrap.js";
 import type * as campaigns from "../campaigns.js";
 import type * as certificates from "../certificates.js";
 import type * as clan from "../clan.js";
 import type * as lib_auth from "../lib/auth.js";
+import type * as lib_nftSearch from "../lib/nftSearch.js";
 import type * as lib_nftStatus from "../lib/nftStatus.js";
 import type * as lib_stats from "../lib/stats.js";
 import type * as messages from "../messages.js";
@@ -32,11 +34,13 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  admin: typeof admin;
   bootstrap: typeof bootstrap;
   campaigns: typeof campaigns;
   certificates: typeof certificates;
   clan: typeof clan;
   "lib/auth": typeof lib_auth;
+  "lib/nftSearch": typeof lib_nftSearch;
   "lib/nftStatus": typeof lib_nftStatus;
   "lib/stats": typeof lib_stats;
   messages: typeof messages;

@@ -173,12 +173,13 @@ describe("metadata", () => {
 
   it("tree public metadata carries no precise GPS or personal data", () => {
     const m = buildTreePublicMetadata({
-      treeIdHex: "aa", name: "Neem", species: "Neem", region: "Lagos", coarseLat: 6.5, coarseLng: 3.4, plantingDate: null,
-      community: null, evidenceHashHex: "bb", locationCommitmentHex: "cc",
+      treeIdHex: "aa", name: "Neem", species: "Neem", region: "Lagos", coarseLat: 6.5, coarseLng: 3.4, plantingDate: "2026-01-01",
+      community: null, imageUri: "ipfs://photo", evidenceHashHex: "bb", locationCommitmentHex: "cc",
     })
     const s = JSON.stringify(m)
     expect(s).not.toMatch(/email|phone|salt/i)
     expect(m.location.precision).toBe("0.1deg")
+    expect(m.image).toBe("ipfs://photo")
   })
 
   it("certificate metadata includes the certificate ID and the legal notice, no benefit claims", () => {

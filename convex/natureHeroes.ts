@@ -52,19 +52,6 @@ export const apply = mutation({
   },
 })
 
-export const myApplication = query({
-  args: { sessionToken: v.optional(v.string()) },
-  handler: async (ctx, args) => {
-    const viewer = await getViewer(ctx, args.sessionToken)
-    if (!viewer) return null
-    return ctx.db
-      .query("natureHeroApplications")
-      .withIndex("by_userId", (q) => q.eq("userId", viewer.user._id))
-      .order("desc")
-      .first()
-  },
-})
-
 export const listApplications = query({
   args: { sessionToken: v.string() },
   handler: async (ctx, args) => {

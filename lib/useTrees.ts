@@ -1,13 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { useSessionToken } from "@/lib/useAuth"
-import {
-  getUserTrees,
-  type RegisteredTree,
-} from "@/lib/registeredTrees"
+import type { RegisteredTree } from "@/lib/registeredTrees"
 
 type TreeRow = {
   _id: string
@@ -39,45 +35,16 @@ function toRegisteredTree(t: TreeRow): RegisteredTree {
   }
 }
 
-/**
- * All trees for the public registry/maps. Sources the Convex `trees` table
- * and returns the exact live database count.
- */
+/** All public trees. Empty while loading. */
 export function useAllTrees(): RegisteredTree[] {
-  const dbTrees = useQuery(api.trees.listAll)
-  const [localTrees, setLocalTrees] = useState<RegisteredTree[]>(() => getUserTrees())
-
-  useEffect(() => {
-    const refresh = () => setLocalTrees(getUserTrees())
-    refresh()
-    window.addEventListener("trees:change", refresh)
-    return () => window.removeEventListener("trees:change", refresh)
-  }, [])
-
-  if (dbTrees !== undefined) {
-    return dbTrees.map(toRegisteredTree)
-  }
-  return localTrees
+  return (useQuery(api.trees.listAll) ?? []).map(toRegisteredTree)
 }
 
 /**
- * The signed-in user's own trees, resolved server-side from the session
- * (precise coordinates are only returned to the owner). The wallet argument
- * is kept for call-site compatibility and is not used for identity.
+ * The signed-in user's own trees, resolved server-side from the session. The
+ * wallet argument is kept for existing callers and is not used for identity.
  */
 export function useMyTrees(_walletAddress?: string | null): RegisteredTree[] {
   const sessionToken = useSessionToken()
-  const mine = useQuery(api.trees.listMine, sessionToken ? { sessionToken } : "skip")
-  const [localTrees, setLocalTrees] = useState<RegisteredTree[]>(() => getUserTrees())
-
-  useEffect(() => {
-    const refresh = () => setLocalTrees(getUserTrees())
-    refresh()
-    window.addEventListener("trees:change", refresh)
-    return () => window.removeEventListener("trees:change", refresh)
-  }, [])
-
-  if (!sessionToken) return []
-  if (mine !== undefined) return mine.map(toRegisteredTree)
-  return localTrees
+  return (useQuery(api.trees.listMine, sessionToken ? { sessionToken } : "skip") ?? []).map(toRegisteredTree)
 }

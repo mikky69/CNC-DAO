@@ -262,9 +262,7 @@ export const setUserRole = mutation({
     if ((privileged(args.role) || privileged(target.role)) && !viewer.capabilities.includes("users:grant_admin")) {
       throw new ConvexError("Only a super admin can grant or remove admin roles")
     }
-    // NOTE: the Convex role is an application role. An on-chain Nature Hero
-    // validator profile is still required (approve_validator) before a hero's
-    // vote counts towards certificate issuance.
+    // Removing a Nature Hero also stops their earlier approvals from counting (trees.countingApprovals).
     await ctx.db.patch(args.userId, { role: args.role })
     await audit(ctx, {
       actorUserId: viewer.user._id,
@@ -340,20 +338,6 @@ export const listAuditLog = query({
       .withIndex("by_createdAt")
       .order("desc")
       .take(Math.min(args.limit ?? 100, 500))
-  },
-})
-
-export const listMySessions = query({
-  args: { sessionToken: v.string() },
-  handler: async (ctx, args) => {
-    const { user, session } = await requireViewer(ctx, args.sessionToken)
-    const sessions = await ctx.db
-      .query("sessions")
-      .withIndex("by_userId", (q) => q.eq("userId", user._id))
-      .collect()
-    return sessions
-      .filter((s) => s.tokenHash && !s.revokedAt && new Date(s.expiresAt).getTime() > Date.now())
-      .map((s) => ({ _id: s._id, provider: s.provider ?? null, createdAt: s.createdAt ?? null, expiresAt: s.expiresAt, current: s._id === session._id }))
   },
 })
 

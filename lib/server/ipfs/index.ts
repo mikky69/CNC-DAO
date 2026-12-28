@@ -78,7 +78,7 @@ export class PinataProvider implements IpfsProvider {
  * A self-hosted IPFS (Kubo) node via its RPC API. Free and account-less.
  * Content is pinned on THIS node only: it is retrievable through public
  * gateways only while the node is online and reachable, so it is suitable for
- * Devnet testing, not as permanent production storage (see docs/metadata.md).
+ * Devnet testing, not as permanent production storage (see docs/NATURRE_BLOCKCHAIN_INTEGRATION_GUIDE.md).
  */
 export class KuboProvider implements IpfsProvider {
   readonly name = "kubo"

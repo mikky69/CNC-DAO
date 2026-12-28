@@ -13,7 +13,7 @@ const naturreApi = vi.fn(async () => {
 })
 vi.mock("@/lib/solana/client", () => ({ naturreApi: (...a: unknown[]) => naturreApi(...(a as [])) }))
 vi.mock("@/convex/_generated/api", () => ({
-  api: { clan: { listCategories: "clan:listCategories", myMemberships: "clan:myMemberships", myGenerationJobs: "clan:myGenerationJobs" } },
+  api: { clan: { listCategories: "clan:listCategories", myMemberships: "clan:myMemberships", myGenerationJobs: "clan:myGenerationJobs" }, wallets: { myWallet: "wallets:myWallet" } },
 }))
 vi.mock("convex/react", () => ({
   useQuery: (ref: string) =>

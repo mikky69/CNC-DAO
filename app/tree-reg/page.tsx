@@ -12,7 +12,6 @@ import { Reveal } from "@/components/Reveal"
 import { IconArrow, IconGPS, IconCheck } from "@/components/Icons"
 import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { resizeImage } from "@/lib/mockAuth"
-import { addUserTree } from "@/lib/registeredTrees"
 import { Camera, Upload, X, CheckCircle2 } from "lucide-react"
 
 const speciesOptions = [
@@ -213,17 +212,6 @@ export default function TreeRegPage() {
                       }
                       const locStr = `${city}, ${country}`.replace(/^, |, $/, "") || "Nigeria"
 
-                      // Save to hybrid/local registry
-                      addUserTree({
-                        name: treeName || "Unnamed tree",
-                        species: species || "Unspecified",
-                        location: locStr,
-                        lat,
-                        lng,
-                        imageUrl: treePhoto || undefined,
-                        status: "pending",
-                      })
-
                       if (!sessionToken) {
                         setSubmitError("Please sign in before registering a tree")
                         return
@@ -412,8 +400,10 @@ export default function TreeRegPage() {
                         )}
                       </div>
 
-                      <UploadBox label="Close-up of leaves/trunk" />
-                      <UploadBox label="Photo showing surrounding landmarks" />
+                      <p className="text-xs text-muted-foreground">
+                        This photo is public and becomes the picture on your certificate. You add private evidence
+                        photos, such as close-ups and landmarks, in the next step after saving this draft.
+                      </p>
                     </div>
                   )}
 
@@ -590,31 +580,6 @@ function Select({
           </option>
         ))}
       </select>
-    </div>
-  )
-}
-
-function UploadBox({ label, required = false }: { label: string; required?: boolean }) {
-  const [fileName, setFileName] = useState("")
-  return (
-    <div>
-      <label className="mb-2 block text-sm font-semibold text-foreground">
-        {label} {required && <span className="text-[#f0a830]">*</span>}
-      </label>
-      <label className="flex h-20 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-muted/20 text-xs text-muted-foreground transition-colors hover:border-[#1db954]/50 hover:text-foreground">
-        <input
-          type="file"
-          accept="image/*"
-          className="hidden"
-          required={required}
-          onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")}
-        />
-        {fileName ? (
-          <span className="max-w-full truncate px-4 font-semibold text-[#1db954]">{fileName}</span>
-        ) : (
-          "Tap to upload additional evidence photo"
-        )}
-      </label>
     </div>
   )
 }

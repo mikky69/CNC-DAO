@@ -1,8 +1,10 @@
 import { v, ConvexError } from "convex/values"
 import { mutation, query } from "./_generated/server"
 import type { Doc } from "./_generated/dataModel"
+import { certificateByRef } from "./lib/nftSearch"
 import { audit, getViewer, requireCapability } from "./lib/auth"
 import { appendHistory, nextCertificateStatus, publicHistory } from "./lib/nftStatus"
+import { toPublicTree } from "./trees"
 
 /**
  * Tree Certificate read models and lifecycle. The owner is read from chain at
@@ -33,11 +35,21 @@ export const list = query({
   },
 })
 
+/** Public verification record. `ref` is the NFT address or the certificate ID. */
 export const get = query({
-  args: { asset: v.string() },
+  args: { ref: v.string() },
   handler: async (ctx, args) => {
-    const row = await ctx.db.query("certificates").withIndex("by_asset", (q) => q.eq("asset", args.asset)).first()
-    return row ? { ...publicCertificate(row), history: await publicHistory(ctx, row.asset) } : null
+    const row = await certificateByRef(ctx, args.ref)
+    if (!row) return null
+    const tree = toPublicTree((await ctx.db.get(row.treeId))!)
+    return {
+      ...publicCertificate(row),
+      history: await publicHistory(ctx, row.asset),
+      tree: {
+        name: tree.name, species: tree.species, region: tree.location, lat: tree.lat, lng: tree.lng, imageUrl: tree.imageUrl ?? null,
+        plantingDate: tree.plantingDate ?? null, verifiedAt: tree.verifiedAt ?? null,
+      },
+    }
   },
 })
 

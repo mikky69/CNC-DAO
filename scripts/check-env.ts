@@ -4,7 +4,7 @@
  * Exits non-zero if required settings are missing or unsafe.
  */
 import { ConfigError, serverEnv } from "../lib/server/env"
-import { loadAttestor } from "../lib/server/identity"
+import { loadMintAuthority } from "../lib/server/identity"
 
 function main() {
   try {
@@ -14,17 +14,16 @@ function main() {
       rpcUrl: env.rpcUrl,
       convexUrl: env.convexUrl,
       serverSecret: "set",
-      accountHashPepper: "set",
+      assetSeedSecret: "set",
       ipfs: env.ipfs.provider,
-      imageGeneration: env.imageGen.provider,
+      treasury: env.treasury ?? "NOT SET (minting is closed)",
       clanArtReviewRequired: String(env.clanArtReviewRequired),
     }
     try {
-      report.attestor = loadAttestor(env.attestorSecretKey).publicKey.toBase58()
+      report.mintAuthority = loadMintAuthority(env.mintAuthoritySecretKey).publicKey.toBase58()
     } catch (e) {
-      report.attestor = `NOT CONFIGURED (${(e as Error).message})`
+      report.mintAuthority = `NOT CONFIGURED (${(e as Error).message})`
     }
-    report.indexerSyncSecret = (process.env.INDEXER_SYNC_SECRET?.length ?? 0) >= 32 ? "set" : "NOT SET (indexer and sync fail closed)"
     console.table(report)
     if (env.cluster === "mainnet-beta") console.warn("WARNING: mainnet-beta selected. See docs/mainnet-prerequisites.md.")
   } catch (e) {

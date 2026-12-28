@@ -130,9 +130,10 @@ export default function TreeRegPage() {
                   Tree saved as a draft
                 </h2>
                 <p className="mx-auto max-w-md text-sm text-muted-foreground">
-                  Next, add private evidence photos and register the tree on-chain from
-                  Tree Certificates. Two independent Nature Heroes then review it; precise
-                  GPS stays private and only a commitment is recorded on-chain.
+                  Next, add private evidence photos and submit the tree for review from
+                  Tree Certificates. Two independent Nature Heroes then review it. Your
+                  exact GPS and evidence photos stay private; the photo you added here
+                  is public.
                 </p>
                 <div className="mt-8 flex justify-center gap-4">
                   <Link
@@ -227,7 +228,7 @@ export default function TreeRegPage() {
                         setSubmitError("Please sign in before registering a tree")
                         return
                       }
-                      // Save to Convex backend (private draft; on-chain registration follows)
+                      // Save to Convex backend (private draft; submitted for review later)
                       await registerTree({
                         sessionToken,
                         name: treeName || "Unnamed tree",
@@ -450,7 +451,7 @@ export default function TreeRegPage() {
                         <input type="checkbox" required className="mt-1" />
                         <span>
                           I confirm this information is accurate and understand that
-                          verified submissions are permanently recorded on-chain.
+                          the public details of a certified tree are published permanently.
                         </span>
                       </label>
                     </div>

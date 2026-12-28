@@ -9,8 +9,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./test/setup.ts"],
     include: ["test/**/*.{test,spec}.{ts,tsx}"],
-    // Convex backend tests run in edge-runtime via vitest.convex.config.ts.
-    exclude: ["test/convex/**", "node_modules/**"],
+    // Convex and Metaplex Core tests have their own configs (test:convex, test:chain).
+    exclude: ["test/convex/**", "test/chain/**", "node_modules/**"],
     alias: {
       "@": path.resolve(__dirname, "./"),
     },

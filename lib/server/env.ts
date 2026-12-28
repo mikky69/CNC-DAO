@@ -1,4 +1,5 @@
 import "./guard"
+import { PublicKey } from "@solana/web3.js"
 
 /**
  * Server configuration with validation. Secrets are read only on the server
@@ -9,8 +10,10 @@ import "./guard"
 export type ServerEnv = {
   convexUrl: string
   serverSecret: string
-  accountHashPepper: string
-  attestorSecretKey: string | null
+  /** HMAC key that turns an account or tree into its fixed NFT address (lib/server/core.ts). */
+  assetSeedSecret: string
+  /** Signs every mint and pays for status updates. Users pay for their own mints. */
+  mintAuthoritySecretKey: string | null
   cluster: "localnet" | "devnet" | "mainnet-beta"
   rpcUrl: string
   /** Host (no scheme) allowed as Origin for cookie-authenticated requests, e.g. naturre.xyz. */
@@ -19,10 +22,11 @@ export type ServerEnv = {
     | { provider: "pinata"; jwt: string; gateway: string }
     | { provider: "kubo"; apiUrl: string; gateway: string }
     | { provider: "disabled" }
-  imageGen:
-    | { provider: "openai"; apiKey: string; model: string; maxPerUserPerDay: number; costEstimateUsd: number }
-    | { provider: "template"; model: string; maxPerUserPerDay: number; costEstimateUsd: number }
-    | { provider: "disabled" }
+  /** Wallet that receives the mint fee. Minting is closed until it is set. */
+  treasury: string | null
+  /** Where the SOL/USD price account is read (always Mainnet, read-only). */
+  priceRpcUrl: string
+  artworkMaxPerUserPerDay: number
   clanArtReviewRequired: boolean
 }
 
@@ -32,6 +36,16 @@ function req(name: string, minLen = 1): string {
   const v = process.env[name]
   if (!v || v.length < minLen) throw new ConfigError(`${name} is not configured`)
   return v
+}
+
+function address(name: string): string | null {
+  const v = process.env[name]
+  if (!v) return null
+  try {
+    return new PublicKey(v).toBase58()
+  } catch {
+    throw new ConfigError(`${name} is not a valid Solana address`)
+  }
 }
 
 let cached: ServerEnv | null = null
@@ -50,12 +64,11 @@ export function serverEnv(): ServerEnv {
   if (!rpcUrl) throw new ConfigError("SOLANA_RPC_URL is required for mainnet-beta")
 
   const pinataJwt = process.env.PINATA_JWT
-  const openaiKey = process.env.OPENAI_API_KEY
   cached = {
     convexUrl: req("NEXT_PUBLIC_CONVEX_URL"),
     serverSecret: req("NATURRE_SERVER_SECRET", 32),
-    accountHashPepper: req("ACCOUNT_HASH_PEPPER", 32),
-    attestorSecretKey: process.env.ATTESTOR_SECRET_KEY ?? null,
+    assetSeedSecret: req("ASSET_SEED_SECRET", 32),
+    mintAuthoritySecretKey: process.env.MINT_AUTHORITY_SECRET_KEY || null,
     cluster,
     rpcUrl,
     appDomain: process.env.NATURRE_APP_DOMAIN?.replace(/^https?:\/\//, "").replace(/\/.*$/, "") || null,
@@ -68,23 +81,9 @@ export function serverEnv(): ServerEnv {
             gateway: process.env.IPFS_PUBLIC_GATEWAY ?? "https://ipfs.io",
           }
         : { provider: "disabled" },
-    imageGen:
-      process.env.IMAGE_PROVIDER === "openai" && openaiKey
-        ? {
-            provider: "openai",
-            apiKey: openaiKey,
-            model: process.env.IMAGE_MODEL ?? "gpt-image-1",
-            maxPerUserPerDay: Number(process.env.IMAGE_MAX_PER_USER_PER_DAY ?? 3),
-            costEstimateUsd: Number(process.env.IMAGE_COST_ESTIMATE_USD ?? 0.17),
-          }
-        : process.env.IMAGE_PROVIDER === "template"
-          ? {
-              provider: "template",
-              model: "naturre-template-variation-v1",
-              maxPerUserPerDay: Number(process.env.IMAGE_MAX_PER_USER_PER_DAY ?? 3),
-              costEstimateUsd: 0,
-            }
-          : { provider: "disabled" },
+    treasury: address("MINT_FEE_TREASURY"),
+    priceRpcUrl: process.env.PRICE_RPC_URL || (cluster === "mainnet-beta" ? rpcUrl : "https://api.mainnet-beta.solana.com"),
+    artworkMaxPerUserPerDay: Number(process.env.ARTWORK_MAX_PER_USER_PER_DAY ?? 3),
     clanArtReviewRequired: process.env.CLAN_ART_REVIEW_REQUIRED !== "false",
   }
   return cached

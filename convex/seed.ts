@@ -4,9 +4,8 @@ import { internalMutation } from "./_generated/server"
  * Local demo seed. Internal only (run with `npx convex run seed:seed`) and
  * refused unless NATURRE_ALLOW_DEMO_SEED=true in the Convex environment.
  *
- * Seeded rows are clearly marked as demo and are NOT on-chain: they are
- * "pending" with no PDA, no certificate and no asset address. No stats are
- * fabricated; counters are derived from real data (convex/stats.ts).
+ * Seeded rows are clearly marked as demo drafts with no evidence, review or
+ * certificate. No stats are fabricated.
  */
 export const seed = internalMutation({
   args: {},

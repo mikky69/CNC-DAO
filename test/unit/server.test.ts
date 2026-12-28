@@ -2,34 +2,34 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Keypair } from "@solana/web3.js"
 import bs58 from "bs58"
-import { accountHash, loadAttestor, toHex } from "@/lib/server/identity"
+import { PNG } from "pngjs"
+import { sha256 } from "@noble/hashes/sha256"
+import { loadMintAuthority } from "@/lib/server/identity"
+import { assetKeypair } from "@/lib/server/core"
 import { ConfigError, resetServerEnv, serverEnv } from "@/lib/server/env"
 import { DisabledIpfsProvider, KuboProvider, PinataProvider, canonicalJson } from "@/lib/server/ipfs"
-import { DisabledImageProvider, OpenAIImageProvider, validateGeneratedImage } from "@/lib/server/imagegen"
-import { ArtworkNotApprovedError, buildPrompt, categoryArt, loadTemplates, manifest, pickTraits } from "@/lib/server/artwork"
-import { TemplateVariationProvider } from "@/lib/server/imagegen/template"
+import { ArtworkNotApprovedError, categoryArt, loadTemplates, manifest } from "@/lib/server/artwork"
+import { generateArtwork } from "@/lib/server/generator"
+import { parseSolPrice, usdToLamports } from "@/lib/server/price"
 import { assertSameOrigin, readSessionCookie } from "@/lib/server/session"
-import { sha256 as nobleSha } from "@noble/hashes/sha256"
 import { LEGAL_NOTICE, buildCertificateMetadata, buildClanMetadata, buildTreePublicMetadata } from "@/lib/server/metadata"
 
-const PEPPER = "p".repeat(40)
+const SEED = "p".repeat(40)
 
 describe("identity", () => {
-  it("account hash is deterministic, user-specific and pepper-dependent", () => {
-    const a = toHex(accountHash(PEPPER, "user_1"))
-    expect(a).toMatch(/^[0-9a-f]{64}$/)
-    expect(toHex(accountHash(PEPPER, "user_1"))).toBe(a)
-    expect(toHex(accountHash(PEPPER, "user_2"))).not.toBe(a)
-    expect(toHex(accountHash("q".repeat(40), "user_1"))).not.toBe(a)
-    expect(() => accountHash("short", "user_1")).toThrow(ConfigError)
+  it("one entitlement always maps to one address; anything else maps elsewhere", () => {
+    const at = (seed: string, kind: any, key: string) => assetKeypair(seed, kind, key).publicKey.toBase58()
+    const a = at(SEED, "clan", "user1:1")
+    expect(at(SEED, "clan", "user1:1")).toBe(a)
+    expect(new Set([a, at(SEED, "clan", "user1:2"), at(SEED, "clan", "user2:1"), at(SEED, "certificate", "user1:1"), at("q".repeat(40), "clan", "user1:1")]).size).toBe(5)
   })
 
-  it("loads the attestor from base58 or JSON and rejects bad keys", () => {
+  it("loads the mint authority from base58 or JSON and rejects bad keys", () => {
     const kp = Keypair.generate()
-    expect(loadAttestor(bs58.encode(kp.secretKey)).publicKey.equals(kp.publicKey)).toBe(true)
-    expect(loadAttestor(JSON.stringify(Array.from(kp.secretKey))).publicKey.equals(kp.publicKey)).toBe(true)
-    expect(() => loadAttestor(null)).toThrow("not configured")
-    expect(() => loadAttestor(bs58.encode(kp.publicKey.toBytes()))).toThrow("64-byte")
+    expect(loadMintAuthority(bs58.encode(kp.secretKey)).publicKey.equals(kp.publicKey)).toBe(true)
+    expect(loadMintAuthority(JSON.stringify(Array.from(kp.secretKey))).publicKey.equals(kp.publicKey)).toBe(true)
+    expect(() => loadMintAuthority(null)).toThrow("not configured")
+    expect(() => loadMintAuthority(bs58.encode(kp.publicKey.toBytes()))).toThrow("64-byte")
   })
 })
 
@@ -42,19 +42,19 @@ describe("env validation", () => {
   const base = () => {
     process.env.NEXT_PUBLIC_CONVEX_URL = "https://example.convex.cloud"
     process.env.NATURRE_SERVER_SECRET = "s".repeat(40)
-    process.env.ACCOUNT_HASH_PEPPER = PEPPER
+    process.env.ASSET_SEED_SECRET = SEED
   }
 
   it("defaults to localnet and disables unconfigured providers", () => {
     base()
     delete process.env.NEXT_PUBLIC_SOLANA_CLUSTER
     delete process.env.PINATA_JWT
-    delete process.env.OPENAI_API_KEY
     const env = serverEnv()
     expect(env.cluster).toBe("localnet")
     expect(env.rpcUrl).toBe("http://127.0.0.1:8899")
     expect(env.ipfs.provider).toBe("disabled")
-    expect(env.imageGen.provider).toBe("disabled")
+    expect(env.treasury).toBeNull()
+    expect(env.priceRpcUrl).toBe("https://api.mainnet-beta.solana.com")
     expect(env.clanArtReviewRequired).toBe(true)
   })
 
@@ -67,12 +67,49 @@ describe("env validation", () => {
     process.env.NEXT_PUBLIC_SOLANA_CLUSTER = "mainnet-beta"
     expect(() => serverEnv()).toThrow("NATURRE_ALLOW_MAINNET")
   })
+
+  it("refuses an invalid treasury address", () => {
+    base()
+    process.env.MINT_FEE_TREASURY = "not-an-address"
+    expect(() => serverEnv()).toThrow("MINT_FEE_TREASURY")
+    process.env.MINT_FEE_TREASURY = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
+    expect(serverEnv().treasury).toBe(process.env.MINT_FEE_TREASURY)
+  })
+})
+
+describe("SOL/USD price", () => {
+  const OWNER = "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ"
+  const NOW = 1_800_000_000
+  function account({ price = 58_90000000n, conf = 2_000000n, published = NOW, level = 1, feed = "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d" } = {}) {
+    const b = Buffer.alloc(134)
+    Buffer.from("22f123639d7ef4cd", "hex").copy(b)
+    b[40] = level
+    Buffer.from(feed, "hex").copy(b, 41)
+    b.writeBigInt64LE(price, 73)
+    b.writeBigUInt64LE(conf, 81)
+    b.writeInt32LE(-8, 89)
+    b.writeBigInt64LE(BigInt(published), 93)
+    return b
+  }
+  it("reads a valid price and rounds the $1 fee up", () => {
+    const p = parseSolPrice(OWNER, account(), NOW + 30)
+    expect(p.usd).toBeCloseTo(58.9)
+    expect(usdToLamports(1, p)).toBe(16_977_929)
+  })
+  it("refuses stale, uncertain, unverified, zero, foreign and look-alike data", () => {
+    expect(() => parseSolPrice(OWNER, account(), NOW + 121)).toThrow("old")
+    expect(() => parseSolPrice(OWNER, account({ conf: 60_000000n }), NOW)).toThrow("uncertain")
+    expect(() => parseSolPrice(OWNER, account({ price: 0n }), NOW)).toThrow("uncertain")
+    expect(() => parseSolPrice(OWNER, account({ level: 0 }), NOW)).toThrow("verified")
+    expect(() => parseSolPrice(OWNER, account({ feed: "00".repeat(32) }), NOW)).toThrow("SOL/USD")
+    expect(() => parseSolPrice("11111111111111111111111111111111", account(), NOW)).toThrow("Pyth")
+    expect(() => parseSolPrice(OWNER, Buffer.alloc(10), NOW)).toThrow("Pyth")
+  })
 })
 
 describe("providers", () => {
   it("disabled providers refuse instead of faking results", async () => {
     await expect(new DisabledIpfsProvider().uploadJson({}, "x")).rejects.toThrow("IPFS is not configured")
-    await expect(new DisabledImageProvider().generate({ prompt: "x", references: [], size: "1024x1024" })).rejects.toThrow("not configured")
   })
 
   it("Pinata adapter pins with a bearer JWT and validates the returned CID", async () => {
@@ -91,31 +128,17 @@ describe("providers", () => {
     expect(canonicalJson({ b: 1, a: { d: 1, c: 2 } })).toBe(canonicalJson({ a: { c: 2, d: 1 }, b: 1 }))
   })
 
-  it("OpenAI adapter requires references and surfaces provider errors", async () => {
-    const p = new OpenAIImageProvider("k", "gpt-image-1", vi.fn(async () => new Response("quota", { status: 429 })) as any)
-    await expect(p.generate({ prompt: "x", references: [], size: "1024x1024" })).rejects.toThrow("reference")
-    await expect(p.generate({ prompt: "x", references: [{ bytes: new Uint8Array([1]), fileName: "a.png", contentType: "image/png" }], size: "1024x1024" })).rejects.toThrow("429")
-  })
-
-  it("validates generated PNG output", () => {
-    const png = new Uint8Array(64)
-    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-    new DataView(png.buffer).setUint32(16, 1024)
-    new DataView(png.buffer).setUint32(20, 1024)
-    expect(validateGeneratedImage(png)).toEqual({ width: 1024, height: 1024 })
-    expect(() => validateGeneratedImage(new Uint8Array(64))).toThrow("not a PNG")
-  })
 })
 
 describe("artwork governance", () => {
-  it("uses the owner-approved mapping: Terra = male artwork, Sylvia = female artwork", () => {
+  it("uses the owner-approved mapping: Terra = male artwork, Sylva = female artwork", () => {
     const terra = categoryArt(1)
-    const sylvia = categoryArt(2)
+    const sylva = categoryArt(2)
     expect([terra.name, terra.guardianTitle]).toEqual(["Terra", "Guardian of the Earth"])
-    expect([sylvia.name, sylvia.guardianTitle]).toEqual(["Sylvia", "Guardian of the Forest"])
+    expect([sylva.name, sylva.guardianTitle]).toEqual(["Sylva", "Guardian of the Forest"])
     expect(terra.templates.map((t) => t.file)).toEqual(["Pasted image.png"])
-    expect(sylvia.templates.map((t) => t.file)).toEqual(["Pasted image (2).png"])
-    expect(terra.approvedBy && sylvia.approvedBy).toBeTruthy()
+    expect(sylva.templates.map((t) => t.file)).toEqual(["Pasted image (2).png"])
+    expect(terra.approvedBy && sylva.approvedBy).toBeTruthy()
     expect(() => categoryArt(99)).toThrow(ArtworkNotApprovedError)
   })
 
@@ -135,30 +158,23 @@ describe("artwork governance", () => {
     expect(Object.values(manifest.categories).map((c) => c.name)).not.toContain("Solara")
   })
 
-  it("builds deterministic traits and a prompt once a category is approved", () => {
-    const approved = { ...manifest.categories["1"], assignmentStatus: "approved" as const, approvedBy: "owner", approvedAt: "2026-12-21", templates: [{ file: "x.png", sha256: "0".repeat(64), contentType: "image/png" }] }
-    const m = { ...manifest, categories: { "1": approved } }
-    const art = categoryArt(1, m)
-    const traits = pickTraits(new Uint8Array([0, 1, 2]))
-    expect(pickTraits(new Uint8Array([0, 1, 2]))).toEqual(traits)
-    expect(buildPrompt(art, traits)).toContain("Terra")
-  })
 })
 
 describe("metadata", () => {
   it("clan metadata is non-transferable with provenance", () => {
     const m = buildClanMetadata({
       categoryId: 1, categoryName: "Terra", symbol: "TERRA", guardianTitle: "Terra Guardian", imageCid: "bafyimg", imageSha256: "ab",
-      traits: { pose: "standing watch" }, provenance: { jobId: "j", provider: "openai", model: "gpt-image-1", templateSha256: ["t"], generatedAt: "now" },
+      traits: { Vignette: "Soft" }, provenance: { generator: "g", seed: "s", templateSha256: ["t"] },
     })
     expect(m.attributes).toContainEqual({ trait_type: "Transferability", value: "Non-transferable" })
-    expect(m.properties.naturre.provenance.provider).toBe("openai")
+    expect(m.attributes).toContainEqual({ trait_type: "Vignette", value: "Soft" })
+    expect(m.properties.naturre.provenance.generator).toBe("g")
   })
 
   it("tree public metadata carries no precise GPS or personal data", () => {
     const m = buildTreePublicMetadata({
       treeIdHex: "aa", name: "Neem", species: "Neem", region: "Lagos", coarseLat: 6.5, coarseLng: 3.4, plantingDate: null,
-      community: null, projectType: 1, evidenceHashHex: "bb", locationCommitmentHex: "cc",
+      community: null, evidenceHashHex: "bb", locationCommitmentHex: "cc",
     })
     const s = JSON.stringify(m)
     expect(s).not.toMatch(/email|phone|salt/i)
@@ -167,7 +183,7 @@ describe("metadata", () => {
 
   it("certificate metadata includes the certificate ID and the legal notice, no benefit claims", () => {
     const m = buildCertificateMetadata({
-      certificateId: "NTR-CERT-000007", certificateNumber: 7, treeIdHex: "aa", treePda: "T", species: "Neem", region: "Lagos",
+      certificateId: "NTR-CERT-000007", certificateNumber: 7, treeIdHex: "aa", species: "Neem", region: "Lagos",
       plantingDate: "2026-01-01", verifiedAt: "2026-02-01", approvals: 2, treeMetadataCid: "bafytree", imageUri: null,
     })
     expect(m.name).toBe("Naturre Tree Certificate #000007")
@@ -177,20 +193,44 @@ describe("metadata", () => {
   })
 })
 
-describe("template variation provider (no AI, no external service)", () => {
-  it("produces a valid, deterministic PNG variation and reports only traits it renders", async () => {
-    const art = categoryArt(1)
-    const refs = await loadTemplates(art)
-    const p = new TemplateVariationProvider()
-    const seed = new Uint8Array(32).fill(7)
-    const a = await p.generate({ prompt: "", references: refs, size: "1024x1024", traits: { palette: "dusk", pose: "x", emblem: "y" }, seed, clan: "Terra" } as any)
-    const b = await p.generate({ prompt: "", references: refs, size: "1024x1024", traits: { palette: "dusk" }, seed, clan: "Terra" } as any)
-    expect(validateGeneratedImage(a.bytes)).toEqual({ width: 1024, height: 1024 })
-    expect(Buffer.from(nobleSha(a.bytes)).toString("hex")).toBe(Buffer.from(nobleSha(b.bytes)).toString("hex"))
-    expect(Buffer.from(nobleSha(a.bytes)).toString("hex")).not.toBe(art.templates[0].sha256)
-    expect(a.appliedTraits).toEqual({ palette: "dusk", vignette: expect.any(String), frame: "terra clan" })
-    expect(a.appliedTraits).not.toHaveProperty("pose")
+describe("artwork generator (no AI, no external service)", () => {
+  it.each([[1, "Terra"], [2, "Sylva"]])("clan %i (%s): valid PNG at the template's size, repeatable per seed, keeps the character", async (id, name) => {
+    const [template] = await loadTemplates(categoryArt(id))
+    const make = (n: number) => generateArtwork(template.bytes, name, new Uint8Array(32).fill(n))
+    const [a, again, b] = [make(7), make(7), make(8)]
+    expect(Buffer.compare(a.bytes, again.bytes)).toBe(0)
+    expect(Buffer.compare(a.bytes, b.bytes)).not.toBe(0)
+    const [src, out] = [PNG.sync.read(Buffer.from(template.bytes)), PNG.sync.read(Buffer.from(a.bytes))] // read() checks every chunk's CRC
+    expect([out.width, out.height]).toEqual([src.width, src.height])
+    // Same picture underneath: the central area must still follow the template's light and dark.
+    const light = (p: PNG) => {
+      const v: number[] = []
+      for (let y = p.height >> 2; y < (p.height * 3) >> 2; y += 8) for (let x = p.width >> 2; x < (p.width * 3) >> 2; x += 8) {
+        const i = (y * p.width + x) * 4
+        v.push(p.data[i] + p.data[i + 1] + p.data[i + 2])
+      }
+      const mean = v.reduce((m, n) => m + n, 0) / v.length
+      return v.map((n) => n - mean)
+    }
+    const [p, q] = [light(src), light(out)]
+    const dot = (m: number[], n: number[]) => m.reduce((sum, w, i) => sum + w * n[i], 0)
+    expect(dot(p, q) / Math.sqrt(dot(p, p) * dot(q, q))).toBeGreaterThan(0.9)
+    expect(Object.keys(a.traits)).toEqual(["Time of Day", "Vignette", "Spirit Lights", "Frame"])
   }, 30_000)
+
+  it("does not run out: 4,444 seeds give 4,444 different pictures", () => {
+    // A 64 px stand-in for the template keeps this fast; the drawing code is the same.
+    const small = new PNG({ width: 64, height: 64 })
+    small.data.fill(120)
+    const bytes = new Uint8Array(PNG.sync.write(small))
+    const seen = new Set<string>()
+    for (let i = 0; i < 4444; i++) {
+      const seed = new Uint8Array(32)
+      new DataView(seed.buffer).setUint32(0, i)
+      seen.add(Buffer.from(sha256(generateArtwork(bytes, "Sylva", seed).bytes)).toString("hex"))
+    }
+    expect(seen.size).toBe(4444)
+  }, 60_000)
 })
 
 describe("Kubo (self-hosted IPFS) provider", () => {

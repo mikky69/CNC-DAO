@@ -2,23 +2,19 @@ import { v, ConvexError } from "convex/values"
 import { mutation, query } from "./_generated/server"
 import type { Doc } from "./_generated/dataModel"
 import { audit, getViewer, requireCapability } from "./lib/auth"
+import { appendHistory, nextClanStatus, publicHistory } from "./lib/nftStatus"
 
-/**
- * Clan Identity read models and the artwork review workflow.
- * Supply, ownership and membership status are cached from chain by the
- * indexer; the naturre_clan programme is authoritative.
- */
+/** Clan Identity read models, artwork review and membership moderation. */
 
 function publicMembership(m: Doc<"clanMemberships">) {
   return {
-    membershipPda: m.membershipPda,
+    asset: m.asset,
     categoryId: m.categoryId,
     serial: m.serial,
     wallet: m.wallet,
-    mint: m.mint,
     metadataUri: m.metadataUri,
     status: m.status,
-    mintTx: m.mintTx ?? null,
+    mintTx: m.mintTx,
   }
 }
 
@@ -38,7 +34,7 @@ export const listCategories = query({
         minted: c.minted,
         remaining: Math.max(0, c.maxSupply - c.minted),
         collectionUri: c.collectionUri,
-        pda: c.pda ?? null,
+        collection: c.collection,
       }))
   },
 })
@@ -48,28 +44,20 @@ export const myMemberships = query({
   handler: async (ctx, args) => {
     const viewer = await getViewer(ctx, args.sessionToken)
     if (!viewer) return []
-    const byUser = await ctx.db
+    const rows = await ctx.db
       .query("clanMemberships")
       .withIndex("by_userId", (q) => q.eq("userId", viewer.user._id))
       .collect()
-    const byHash = viewer.user.accountHash
-      ? await ctx.db
-          .query("clanMemberships")
-          .withIndex("by_accountHash", (q) => q.eq("accountHash", viewer.user.accountHash!))
-          .collect()
-      : []
-    const seen = new Map<string, Doc<"clanMemberships">>()
-    for (const m of [...byUser, ...byHash]) seen.set(m.membershipPda, m)
-    return [...seen.values()].map(publicMembership)
+    return rows.map(publicMembership)
   },
 })
 
-/** Public gallery of minted Clan Identity badges (on-chain-confirmed only). */
+/** Public gallery of minted Clan Identity badges (confirmed on chain only). */
 export const gallery = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const rows = await ctx.db.query("clanMemberships").order("desc").take(Math.min(args.limit ?? 60, 200))
-    return rows.filter((m) => m.mint && m.mintTx).map(publicMembership)
+    return rows.map(publicMembership)
   },
 })
 
@@ -80,12 +68,10 @@ function publicJob(j: Doc<"generationJobs">) {
     character: j.character,
     status: j.status,
     attempt: j.attempt,
-    provider: j.provider ?? null,
-    model: j.model ?? null,
+    generator: j.generator,
     imageCid: j.imageCid ?? null,
     metadataUri: j.metadataUri ?? null,
     error: j.error ?? null,
-    mintAddress: j.mintAddress ?? null,
     mintTx: j.mintTx ?? null,
     createdAt: j.createdAt,
     updatedAt: j.updatedAt,
@@ -102,9 +88,7 @@ export const myGenerationJobs = query({
       .withIndex("by_userId", (q) => q.eq("userId", viewer.user._id))
       .order("desc")
       .collect()
-    return Promise.all(
-      jobs.map(async (j) => ({ ...publicJob(j), previewUrl: j.imageStorageId ? await ctx.storage.getUrl(j.imageStorageId) : null })),
-    )
+    return jobs.map(publicJob)
   },
 })
 
@@ -116,16 +100,7 @@ export const listJobsForReview = query({
       .query("generationJobs")
       .withIndex("by_status", (q) => q.eq("status", "awaiting_review"))
       .collect()
-    return Promise.all(
-      jobs.map(async (j) => ({
-        ...publicJob(j),
-        prompt: j.prompt ?? null,
-        templateSources: j.templateSources ?? [],
-        traits: j.traits ?? null,
-        imageSha256: j.imageSha256 ?? null,
-        previewUrl: j.imageStorageId ? await ctx.storage.getUrl(j.imageStorageId) : null,
-      })),
-    )
+    return jobs.map((j) => ({ ...publicJob(j), traits: j.traits ?? null, imageSha256: j.imageSha256 ?? null }))
   },
 })
 
@@ -156,11 +131,35 @@ export const reviewJob = mutation({
 })
 
 export const membershipHistory = query({
-  args: { membershipPda: v.string() },
+  args: { asset: v.string() },
+  handler: async (ctx, args) => publicHistory(ctx, args.asset),
+})
+
+/** Revokes or restores recognition. The badge itself stays in the wallet; its on-chain status attribute follows. */
+export const setStatus = mutation({
+  args: {
+    sessionToken: v.string(),
+    asset: v.string(),
+    action: v.union(v.literal("revoke"), v.literal("restore")),
+    reasonCode: v.number(),
+    caseRef: v.string(),
+  },
   handler: async (ctx, args) => {
-    return ctx.db
-      .query("membershipStatusHistory")
-      .withIndex("by_membership_seq", (q) => q.eq("membershipPda", args.membershipPda))
-      .collect()
+    const viewer = await requireCapability(ctx, args.sessionToken, "clan:moderate")
+    const m = await ctx.db.query("clanMemberships").withIndex("by_asset", (q) => q.eq("asset", args.asset)).first()
+    if (!m) throw new ConvexError("Clan Identity not found")
+    if (m.userId === viewer.user._id) throw new ConvexError("You cannot moderate your own membership")
+    const status = nextClanStatus(m.status, args.action)
+    await appendHistory(ctx, { asset: m.asset, from: m.status, to: status, reasonCode: args.reasonCode, caseRef: args.caseRef, actorUserId: viewer.user._id })
+    await ctx.db.patch(m._id, { status, updatedAt: new Date().toISOString() })
+    await audit(ctx, {
+      actorUserId: viewer.user._id,
+      actor: viewer.user.email ?? String(viewer.user._id),
+      action: `clan.${args.action}`,
+      targetType: "clanMembership",
+      targetId: m.asset,
+      details: { reasonCode: args.reasonCode, caseRef: args.caseRef },
+    })
+    return { status }
   },
 })

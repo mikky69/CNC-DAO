@@ -12,6 +12,7 @@ const statusColor: Record<RegisteredTree["status"], string> = {
   verified: "#22c55e",
   minted: "#a78bfa",
   pending: "#f5a800",
+  rejected: "#ef4444",
 }
 
 export default function OSMTreeMap({

@@ -13,6 +13,7 @@ export const treeStatuses = v.union(
   v.literal("pending"),
   v.literal("verified"),
   v.literal("minted"),
+  v.literal("rejected"),
 )
 
 export const applicationStatuses = v.union(
@@ -41,20 +42,12 @@ export default defineSchema({
     isActive: v.optional(v.boolean()),
     role: userRoles,
     joinedAt: v.string(),
-    // Blockchain validator synchronization fields
-    validatorPda: v.optional(v.string()),
-    isValidatorActive: v.optional(v.boolean()),
-    validatorApprovedAt: v.optional(v.string()),
-    badgeAsset: v.optional(v.string()),
     /** Extra capability grants on top of the role defaults (convex/lib/auth.ts). */
     capabilities: v.optional(v.array(v.string())),
-    /** HMAC identity hash used on-chain (hex). Set by the trusted server. */
-    accountHash: v.optional(v.string()),
     authProvider: v.optional(v.string()),
     deactivatedAt: v.optional(v.string()),
   })
     .index("by_email", ["email"])
-    .index("by_accountHash", ["accountHash"])
     .index("by_walletAddress", ["walletAddress"]),
 
   trees: defineTable({
@@ -67,43 +60,35 @@ export default defineSchema({
     imageUrl: v.optional(v.string()),
     status: treeStatuses,
     createdAt: v.string(),
-    // On-chain Solana tracking fields
-    onChainStatus: v.optional(v.string()),
+    userId: v.optional(v.id("users")),
+    plantingDate: v.optional(v.string()),
+    community: v.optional(v.string()),
+    // Identity and evidence. The Tree ID is derived from treeUuid, never from a wallet.
+    treeUuid: v.optional(v.string()),
     treeIdBytesHex: v.optional(v.string()),
-    onChainPda: v.optional(v.string()),
-    submissionTx: v.optional(v.string()),
-    submissionSlot: v.optional(v.number()),
+    evidenceHashHex: v.optional(v.string()),
+    locationCommitmentHex: v.optional(v.string()),
+    /** Private salt for the location commitment. Never returned publicly. */
+    locationSalt: v.optional(v.string()),
+    publicMetadataCid: v.optional(v.string()),
+    // Verification by Nature Heroes
+    registrationStatus: v.optional(v.string()), // draft | submitted
+    submittedAt: v.optional(v.string()),
     approvalsCount: v.optional(v.number()),
     rejectionsCount: v.optional(v.number()),
     verifiedAt: v.optional(v.string()),
-    nftAssetAddress: v.optional(v.string()),
-    mintTx: v.optional(v.string()),
-    mintSlot: v.optional(v.number()),
-    lastSyncedSlot: v.optional(v.number()),
-    lastSyncedAt: v.optional(v.string()),
-    // Certificate programme fields
-    userId: v.optional(v.id("users")),
-    treeUuid: v.optional(v.string()),
-    plantingDate: v.optional(v.string()),
-    community: v.optional(v.string()),
-    evidenceHashHex: v.optional(v.string()),
-    locationCommitmentHex: v.optional(v.string()),
-    /** Private salt for the on-chain location commitment. Never returned publicly. */
-    locationSalt: v.optional(v.string()),
-    publicMetadataCid: v.optional(v.string()),
-    registrationStatus: v.optional(v.string()), // draft | tx_pending | registered | failed
-    certificatePda: v.optional(v.string()),
+    replacesTreeId: v.optional(v.id("trees")),
+    replacedByTreeId: v.optional(v.id("trees")),
+    // Certificate. The number is allocated once, at the first mint attempt.
+    certificateNumber: v.optional(v.number()),
     certificateId: v.optional(v.string()),
     certificateStatus: v.optional(v.string()),
-    replacesTreePda: v.optional(v.string()),
-    replacedByTreePda: v.optional(v.string()),
+    nftAssetAddress: v.optional(v.string()),
+    mintTx: v.optional(v.string()),
   })
     .index("by_walletAddress", ["walletAddress"])
     .index("by_userId", ["userId"])
-    .index("by_treeUuid", ["treeUuid"])
-    .index("by_status", ["status"])
-    .index("by_onChainPda", ["onChainPda"])
-    .index("by_treeIdBytesHex", ["treeIdBytesHex"]),
+    .index("by_status", ["status"]),
 
   natureHeroApplications: defineTable({
     userId: v.id("users"),
@@ -167,68 +152,19 @@ export default defineSchema({
     status: v.optional(v.string()),
     notes: v.optional(v.string()),
     createdAt: v.string(),
-    // On-chain Solana tracking fields
-    txSignature: v.optional(v.string()),
-    slot: v.optional(v.number()),
-    onChainPda: v.optional(v.string()),
+    /** The message the Nature Hero signed with their linked wallet, and the signature. */
+    signedMessage: v.optional(v.string()),
+    signature: v.optional(v.string()),
   })
     .index("by_treeId", ["treeId"])
     .index("by_validatorId", ["validatorId"])
-    .index("by_treeId_validatorId", ["treeId", "validatorId"])
-    .index("by_txSignature", ["txSignature"]),
+    .index("by_treeId_validatorId", ["treeId", "validatorId"]),
 
   stats: defineTable({
     key: v.string(),
     value: v.number(),
     updatedAt: v.optional(v.string()),
   }).index("by_key", ["key"]),
-
-  milestoneClaims: defineTable({
-    walletAddress: v.string(),
-    tier: v.number(), // 0 = First Root, 1 = Grove Builder, 2 = Forest Guardian
-    badgeName: v.string(),
-    badgeAsset: v.string(),
-    treesVerified: v.number(),
-    txSignature: v.string(),
-    slot: v.number(),
-    claimedAt: v.string(),
-  })
-    .index("by_walletAddress", ["walletAddress"])
-    .index("by_badgeAsset", ["badgeAsset"])
-    .index("by_wallet_tier", ["walletAddress", "tier"])
-    .index("by_txSignature", ["txSignature"]),
-
-  protocolConfigs: defineTable({
-    adminAuthority: v.string(),
-    feeTreasury: v.string(),
-    requiredApprovals: v.number(),
-    isPaused: v.boolean(),
-    protocolFeeLamports: v.string(),
-    treeCollection: v.optional(v.string()),
-    badgeCollection: v.optional(v.string()),
-    lastSyncedSlot: v.number(),
-    updatedAt: v.string(),
-  }).index("by_adminAuthority", ["adminAuthority"]),
-
-  indexerState: defineTable({
-    key: v.string(),
-    lastSlot: v.number(),
-    lastSignature: v.optional(v.string()),
-    processedEventsCount: v.number(),
-    updatedAt: v.string(),
-  }).index("by_key", ["key"]),
-
-  indexerErrors: defineTable({
-    signature: v.string(),
-    slot: v.optional(v.number()),
-    eventName: v.string(),
-    errorMessage: v.string(),
-    rawEvent: v.string(),
-    resolved: v.boolean(),
-    timestamp: v.string(),
-  })
-    .index("by_signature", ["signature"])
-    .index("by_resolved", ["resolved"]),
 
   adminActions: defineTable({
     adminId: v.id("users"),
@@ -259,7 +195,8 @@ export default defineSchema({
   walletChallenges: defineTable({
     /** Set for "link" challenges; absent for wallet sign-in challenges. */
     userId: v.optional(v.id("users")),
-    purpose: v.union(v.literal("login"), v.literal("link")),
+    purpose: v.union(v.literal("login"), v.literal("link"), v.literal("review")),
+    review: v.optional(v.object({ treeId: v.id("trees"), approve: v.boolean(), notes: v.string() })),
     wallet: v.string(),
     nonce: v.string(),
     message: v.string(),
@@ -311,7 +248,7 @@ export default defineSchema({
     .index("by_treeId", ["treeId"])
     .index("by_sha256", ["sha256"]),
 
-  // ─── Clan Identity NFT (cache of on-chain state + workflow) ───
+  // ─── NFTs (Metaplex Core assets) ───
   clanCategories: defineTable({
     categoryId: v.number(),
     name: v.string(),
@@ -320,69 +257,125 @@ export default defineSchema({
     enabled: v.boolean(),
     maxSupply: v.number(),
     minted: v.number(),
+    collection: v.string(),
     collectionUri: v.string(),
-    pda: v.optional(v.string()),
-    lastSyncedSlot: v.optional(v.number()),
     updatedAt: v.string(),
   }).index("by_categoryId", ["categoryId"]),
 
   clanMemberships: defineTable({
-    membershipPda: v.string(),
-    accountHash: v.string(),
-    userId: v.optional(v.id("users")),
+    asset: v.string(),
+    userId: v.id("users"),
     categoryId: v.number(),
     serial: v.number(),
     wallet: v.string(),
-    mint: v.string(),
-    tokenAccount: v.optional(v.string()),
     metadataUri: v.string(),
     status: v.string(), // active | revoked | restored
-    feePaidLamports: v.optional(v.string()),
-    mintTx: v.optional(v.string()),
-    mintSlot: v.optional(v.number()),
-    lastStatusReason: v.optional(v.number()),
-    lastSyncedSlot: v.optional(v.number()),
+    /** Last status confirmed written to the Core asset. */
+    chainStatus: v.string(),
+    feeLamports: v.number(),
+    mintTx: v.string(),
+    mintedAt: v.string(),
     updatedAt: v.string(),
   })
-    .index("by_membershipPda", ["membershipPda"])
-    .index("by_accountHash", ["accountHash"])
     .index("by_userId", ["userId"])
-    .index("by_mint", ["mint"]),
+    .index("by_asset", ["asset"]),
 
-  membershipStatusHistory: defineTable({
-    membershipPda: v.string(),
+  certificates: defineTable({
+    asset: v.string(),
+    treeId: v.id("trees"),
+    userId: v.id("users"),
+    certificateNumber: v.number(),
+    certificateId: v.string(),
+    treeIdHex: v.string(),
+    initialHolder: v.string(),
+    /** Read from chain; empty once the holder burned the asset. */
+    currentHolder: v.string(),
+    holderCheckedSlot: v.number(),
+    metadataUri: v.string(),
+    approvers: v.array(v.string()),
+    status: v.string(), // active | at_risk | deceased | replaced | revoked
+    statusBeforeRevocation: v.optional(v.string()),
+    chainStatus: v.string(),
+    feeLamports: v.number(),
+    mintTx: v.string(),
+    issuedAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index("by_asset", ["asset"])
+    .index("by_treeId", ["treeId"])
+    .index("by_userId", ["userId"])
+    .index("by_currentHolder", ["currentHolder"]),
+
+  /** Append-only moderation and lifecycle history for both NFT kinds. */
+  nftStatusHistory: defineTable({
+    asset: v.string(),
     seq: v.number(),
     from: v.string(),
     to: v.string(),
     reasonCode: v.number(),
-    actor: v.string(),
-    txSignature: v.string(),
-    slot: v.number(),
+    caseRef: v.string(),
+    actorUserId: v.id("users"),
+    replacementTreeId: v.optional(v.id("trees")),
+    txSignature: v.optional(v.string()),
     timestamp: v.string(),
-  }).index("by_membership_seq", ["membershipPda", "seq"]),
+  }).index("by_asset_seq", ["asset", "seq"]),
+
+  /** One row per mint transaction handed to a wallet. Also the supply reservation. */
+  mintRecords: defineTable({
+    kind: v.union(v.literal("clan"), v.literal("certificate")),
+    userId: v.id("users"),
+    refId: v.string(), // generation job or tree
+    categoryId: v.optional(v.number()),
+    wallet: v.string(),
+    asset: v.string(),
+    metadataUri: v.string(),
+    feeLamports: v.number(),
+    solUsd: v.number(), // price the fee was quoted at
+    treasury: v.string(),
+    status: v.string(), // built | submitted | confirmed | expired
+    lastValidBlockHeight: v.number(),
+    txSignature: v.optional(v.string()),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index("by_status", ["status"])
+    .index("by_asset", ["asset"]),
+
+  /** At most one row per NFT: the current or completed refund of its mint fee. */
+  refunds: defineTable({
+    asset: v.string(),
+    mintRecordId: v.id("mintRecords"),
+    to: v.string(),
+    treasury: v.string(),
+    lamports: v.number(),
+    status: v.union(v.literal("open"), v.literal("paid")),
+    signature: v.string(),
+    lastValidBlockHeight: v.number(),
+    reasonCode: v.number(),
+    caseRef: v.string(),
+    requestedBy: v.id("users"),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index("by_status", ["status"])
+    .index("by_asset", ["asset"]),
 
   generationJobs: defineTable({
     userId: v.id("users"),
     categoryId: v.number(),
     character: v.string(),
-    status: v.string(), // queued | generating | validating | uploading | awaiting_review | ready | mint_pending | minted | failed | rejected
+    status: v.string(), // generating | uploading | awaiting_review | ready | minted | failed | rejected
     attempt: v.number(),
-    provider: v.optional(v.string()),
-    model: v.optional(v.string()),
-    templateSources: v.optional(v.array(v.string())),
+    generator: v.string(),
+    templateSources: v.array(v.string()),
     traits: v.optional(v.string()), // JSON
-    prompt: v.optional(v.string()),
     imageSha256: v.optional(v.string()),
-    imageStorageId: v.optional(v.id("_storage")),
     imageCid: v.optional(v.string()),
-    metadataCid: v.optional(v.string()),
     metadataUri: v.optional(v.string()),
-    costEstimateUsd: v.optional(v.number()),
     error: v.optional(v.string()),
     reviewedBy: v.optional(v.id("users")),
+    asset: v.optional(v.string()),
     mintTx: v.optional(v.string()),
-    membershipPda: v.optional(v.string()),
-    mintAddress: v.optional(v.string()),
     createdAt: v.string(),
     updatedAt: v.string(),
   })
@@ -403,101 +396,4 @@ export default defineSchema({
   })
     .index("by_cid", ["cid"])
     .index("by_sha256", ["sha256"]),
-
-  mintRecords: defineTable({
-    kind: v.string(), // clan | certificate | tree_registration
-    userId: v.id("users"),
-    refId: v.string(),
-    wallet: v.string(),
-    expectedAccount: v.string(), // membership/certificate/tree PDA
-    assetAddress: v.optional(v.string()),
-    status: v.string(), // built | submitted | confirmed | expired | failed
-    txSignature: v.optional(v.string()),
-    lastValidBlockHeight: v.optional(v.number()),
-    reservedNumber: v.optional(v.number()),
-    error: v.optional(v.string()),
-    createdAt: v.string(),
-    updatedAt: v.string(),
-  })
-    .index("by_ref", ["kind", "refId"])
-    .index("by_status", ["status"])
-    .index("by_expectedAccount", ["expectedAccount"]),
-
-  // ─── Tree Certificate NFT (cache of on-chain state) ───
-  certificates: defineTable({
-    certificatePda: v.string(),
-    certificateNumber: v.number(),
-    certificateId: v.string(),
-    treePda: v.string(),
-    treeIdHex: v.string(),
-    asset: v.string(),
-    initialHolder: v.string(),
-    currentHolder: v.optional(v.string()),
-    holderCheckedSlot: v.optional(v.number()),
-    accountHash: v.string(),
-    metadataUri: v.string(),
-    status: v.string(),
-    approvers: v.array(v.string()),
-    mintTx: v.optional(v.string()),
-    issuedAt: v.string(),
-    updatedAt: v.string(),
-  })
-    .index("by_certificatePda", ["certificatePda"])
-    .index("by_treePda", ["treePda"])
-    .index("by_asset", ["asset"])
-    .index("by_currentHolder", ["currentHolder"]),
-
-  certificateStatusHistory: defineTable({
-    certificatePda: v.string(),
-    seq: v.number(),
-    from: v.string(),
-    to: v.string(),
-    reasonCode: v.number(),
-    actor: v.string(),
-    replacementTree: v.optional(v.string()),
-    txSignature: v.string(),
-    slot: v.number(),
-    timestamp: v.string(),
-  }).index("by_certificate_seq", ["certificatePda", "seq"]),
-
-  ownershipSnapshots: defineTable({
-    asset: v.string(),
-    owner: v.string(),
-    slot: v.number(),
-    observedAt: v.string(),
-  }).index("by_asset", ["asset"]),
-
-  // ─── Indexer bookkeeping ───
-  indexedEvents: defineTable({
-    key: v.string(), // `${signature}:${eventIndex}`
-    program: v.string(),
-    name: v.string(),
-    signature: v.string(),
-    slot: v.number(),
-    processedAt: v.string(),
-  })
-    .index("by_key", ["key"])
-    .index("by_signature", ["signature"]),
-
-  /** Latest known on-chain config per programme (cache; chain is authoritative). */
-  programConfigs: defineTable({
-    program: v.string(), // naturre | naturre_clan
-    isPaused: v.optional(v.boolean()),
-    data: v.string(), // JSON of merged config fields
-    lastSyncedSlot: v.number(),
-    updatedAt: v.string(),
-  }).index("by_program", ["program"]),
-
-  onChainValidators: defineTable({
-    wallet: v.string(),
-    accountHash: v.string(),
-    userId: v.optional(v.id("users")),
-    isActive: v.boolean(),
-    badgeAsset: v.optional(v.string()),
-    approvedAt: v.string(),
-    revokedAt: v.optional(v.string()),
-    lastSyncedSlot: v.number(),
-  })
-    .index("by_wallet", ["wallet"])
-    .index("by_userId", ["userId"]),
 })

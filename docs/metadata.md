@@ -1,25 +1,28 @@
 # Metadata, Artwork and IPFS
 
-## Official metadata is server-built
-Clients never supply metadata URIs. `lib/server/metadata.ts` builds:
-- `buildClanMetadata`: name, symbol, category, traits, image CID, legal notice.
-- `buildTreePublicMetadata`: species, planting date, **coarse** location (1 decimal), evidence hash, no email/phone/name.
-- `buildCertificateMetadata`: certificate ID (on-chain number), tree PDA, status, legal notice.
+## Metadata
+Users never supply metadata. The server builds it in `lib/server/metadata.ts`:
+- **Clan Identity:** name, clan, visual traits, image, and which generator and template made it.
+- **Public tree record:** tree name, species, planting date, region, community, approximate location (1 decimal, about 11 km), evidence hash and location commitment.
+- **Tree Certificate:** certificate ID, tree ID, species, region, verification date, number of approvals and the legal notice.
 
-JSON is canonicalised (`canonicalJson`) before upload so the CID is reproducible. Programs only accept `ipfs://` URIs within length limits.
+It never includes emails, exact GPS, evidence photos or account IDs. Tree name, region and community are typed by the planter and become public, so planters should not put personal details in them.
 
-## IPFS (`lib/server/ipfs`)
-- `PinataProvider` when `PINATA_JWT` is set (`pinFileToIPFS`; CID validated; content re-fetched via `PINATA_GATEWAY` and sha256-checked). Uploads are recorded in `ipfsUploads`.
-- `KuboProvider` when `IPFS_PROVIDER=kubo` and `KUBO_API_URL` point at a self-hosted IPFS (Kubo) node: no account or paid service. Adds with CIDv1 + raw leaves, pins, then re-reads via `/api/v0/cat` and sha256-checks. Content is public only while the node is online and reachable by the IPFS network; `IPFS_PUBLIC_GATEWAY` / `NEXT_PUBLIC_IPFS_GATEWAY` choose the gateway used for display.
-- Otherwise `DisabledIpfsProvider`: routes return 503 `ipfs_disabled`. Nothing is faked.
+Current status is an attribute on the Core asset, not part of the IPFS file.
 
-## Artwork (`assets/nft-templates/manifest.json`)
-- Original artwork is referenced in place; files are never moved, renamed or overwritten. Each template is pinned by sha256 and verified at load (`loadTemplates`).
-- Owner-approved mapping (2026-12-21): **Terra** = male artwork (`Pasted image.png`), Guardian of the Earth; **Sylvia** = female artwork (`Pasted image (2).png`), Guardian of the Forest. Both are `approved` with `approvedBy`/`approvedAt`; `categoryArt()` still throws `ArtworkNotApprovedError` for any category that is not.
-- Solara images are under `separateCharacters` (`not_a_clan_identity_category`).
+## Storage
+| Option | Cost | Notes |
+|---|---|---|
+| Kubo (`IPFS_PROVIDER=kubo`) | Free | Files are reachable only while your node is online. Good for testing. |
+| Pinata free plan (`PINATA_JWT`) | Free | 1 GB and 500 files. A Clan Identity uses 2 files and a certificate 2, so about 250 NFTs. |
+| Pinata paid plan | $20/month | Needed beyond that. Not required for the demo. |
+| Neither | | Publishing is off and routes return 503. Nothing is faked. |
 
-## Image generation (`lib/server/imagegen`)
-- `TemplateVariationProvider` when `IMAGE_PROVIDER=template`: deterministic, local, free (no AI, no external call). Applies a colour palette (dawn/midday/dusk/moonlit), vignette and clan frame to the approved template; metadata records only the traits actually applied (`appliedTraits`). Pose/character are unchanged.
-- `OpenAIImageProvider` only when `IMAGE_PROVIDER=openai` and `OPENAI_API_KEY` are set (image edits using the approved templates as references). Otherwise disabled.
-- Traits are deterministic per user + category (`pickTraits`). Output is validated (PNG, ≥512 px, ≤8 MB) and duplicate images are rejected by sha256.
-- Limits: one active job per user, `IMAGE_MAX_PER_USER_PER_DAY` per day; no generation after a badge is minted.
+Metaplex Core stores a link to the metadata. It does not host files, so files must stay pinned. Every upload is read back and its SHA-256 checked, and recorded in `ipfsUploads`.
+
+## Artwork
+- Approved templates are listed in `assets/nft-templates/manifest.json` and checked by SHA-256 before use. **Terra** is the male guardian, **Sylva** the female guardian. Originals are never changed.
+- `lib/server/generator.ts` draws each variation on the server in about a second: colour grade, vignette, spirit lights and clan frame. No AI, outside service or cost. The character itself is never altered.
+- The same account and attempt always gives the same image, and duplicate images are refused.
+- Limits: one job at a time and `ARTWORK_MAX_PER_USER_PER_DAY` a day.
+- Certificates have no artwork yet. Set `CERTIFICATE_IMAGE_URI` when the design is ready.

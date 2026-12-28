@@ -282,7 +282,7 @@ export default function DashboardCampaignsPage() {
         <div className="rounded-2xl border border-border bg-card p-4">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1db954]">
             <ShieldCheck className="h-4 w-4" />
-            <span>Verified On-Chain</span>
+            <span>Hero Verified</span>
           </div>
           <div className="mt-2 text-[10px] text-muted-foreground">Proof of stewardship</div>
         </div>

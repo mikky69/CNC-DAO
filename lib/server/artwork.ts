@@ -5,7 +5,7 @@ import { sha256 } from "@noble/hashes/sha256"
 import manifestJson from "../../assets/nft-templates/manifest.json"
 
 /**
- * Artwork template manifest + prompt/trait construction for Clan Identity art.
+ * Owner-approved templates for Clan Identity art.
  * Generation is refused for any category whose templates have not been
  * assigned AND approved by the owner. Template files are verified against
  * their recorded sha256 before use.
@@ -47,32 +47,4 @@ export async function loadTemplates(c: CategoryArt, root = process.cwd(), m: Man
       return { bytes, fileName: path.basename(t.file), contentType: t.contentType }
     }),
   )
-}
-
-/** Trait vocabulary. Deterministic from a seed so a job's traits are reproducible. */
-export const TRAITS = {
-  pose: ["standing watch", "arms open to the canopy", "kneeling to plant a seedling", "striding forward"],
-  palette: ["dawn", "midday", "dusk", "moonlit"],
-  emblem: ["seed", "leaf", "root", "river stone"],
-} as const
-
-export function pickTraits(seed: Uint8Array) {
-  const out: Record<string, string> = {}
-  let i = 0
-  for (const [k, options] of Object.entries(TRAITS)) {
-    out[k] = options[seed[i++ % seed.length] % options.length]
-  }
-  return out
-}
-
-export function buildPrompt(c: CategoryArt, traits: Record<string, string>) {
-  return [
-    `Create an original character portrait of a ${c.guardianTitle} from the Naturre ${c.name} clan,`,
-    `faithful to the style, costume language and colour identity of the reference images.`,
-    `Pose: ${traits.pose}. Lighting: ${traits.palette}. Emblem: ${traits.emblem}.`,
-    c.styleNotes ? `Style notes: ${c.styleNotes}.` : "",
-    "Single character, full body, square composition, no text, no watermark, no logos.",
-  ]
-    .filter(Boolean)
-    .join(" ")
 }

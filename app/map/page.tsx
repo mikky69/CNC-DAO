@@ -32,8 +32,8 @@ export default function MapPage() {
             Every tree has a permanent address.
           </h1>
           <p className="mx-auto max-w-xl leading-[1.6] text-muted-foreground">
-            Click any pin to see its full verification history, on-chain proof, and
-            the Nature Heroes who confirmed it.
+            Click any pin to see its verification status and, once minted, its
+            certificate on Solana.
           </p>
         </Reveal>
       </section>
@@ -83,7 +83,7 @@ export default function MapPage() {
             A planet-wide registry
           </h2>
           <p className="mx-auto mb-14 max-w-xl leading-[1.6] text-muted-foreground">
-            Every highlighted point is a region with verified trees on-chain. The
+            Every highlighted point is a region with verified trees. The
             network grows with every submission.
           </p>
           <div className="relative mx-auto h-[420px] w-full max-w-[560px] md:h-[560px]">

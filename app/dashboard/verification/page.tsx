@@ -1,11 +1,10 @@
 "use client"
 
 import { useState, useMemo } from "react"
-import { useQuery, useMutation } from "convex/react"
+import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { PublicKey } from "@solana/web3.js"
-import { useConnection, useWallet } from "@solana/wallet-adapter-react"
-import { reviewTreeIx, sendWalletIxs, useNaturrePrograms } from "@/lib/solana/client"
+import type { Id } from "@/convex/_generated/dataModel"
+import { useTreeReview } from "@/lib/useTreeReview"
 import { useSessionToken, useSessionUser } from "@/lib/useAuth"
 import { getTreeImage } from "@/lib/treePhotos"
 import {
@@ -28,6 +27,23 @@ import {
 
 type FilterTab = "all" | "pending" | "verified" | "minted" | "mine"
 
+/** The private evidence a reviewer signs off on. Visible to reviewers only. */
+function EvidencePhotos({ treeId, sessionToken }: { treeId: Id<"trees">; sessionToken: string }) {
+  const evidence = useQuery(api.trees.listEvidence, { treeId, sessionToken }) ?? []
+  return (
+    <div className="rounded-2xl border border-border bg-card p-4">
+      <div className="mb-2 text-xs text-muted-foreground">Private evidence photos ({evidence.length})</div>
+      <div className="flex flex-wrap gap-2">
+        {evidence.map((e) => e.url && (
+          <a key={e._id} href={e.url} target="_blank" rel="noopener noreferrer">
+            <img src={e.url} alt="Tree evidence" className="h-20 w-20 rounded-xl object-cover" />
+          </a>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function TreeVerificationPage() {
   const user = useSessionUser()
   const sessionToken = useSessionToken()
@@ -35,7 +51,6 @@ export default function TreeVerificationPage() {
 
   const [activeTab, setActiveTab] = useState<FilterTab>("all")
   const [searchQuery, setSearchQuery] = useState("")
-  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
   const [selectedTree, setSelectedTree] = useState<any | null>(null)
 
   // Load all trees if verifier/admin, else load user's trees
@@ -46,14 +61,11 @@ export default function TreeVerificationPage() {
       sessionToken ? { sessionToken } : "skip",
     ) ?? []
 
-  const programs = useNaturrePrograms()
-  const { connection } = useConnection()
-  const wallet = useWallet()
-  const [reviewError, setReviewError] = useState<string | null>(null)
+  const canVote = user?.role === "nature_hero"
+  const { review, busyId: actionLoadingId, error: reviewError } = useTreeReview()
 
   // Use allTrees for verifiers or myTrees for regular users
   const sourceTrees = isVerifier ? allTrees : myTrees
-  const sourceTreesForReview = sourceTrees
 
   // Filtered list based on active tab and search query
   const filteredTrees = useMemo(() => {
@@ -84,45 +96,6 @@ export default function TreeVerificationPage() {
   const mintedCount = sourceTrees.filter((t: any) => t.status === "minted").length
   const mineCount = sourceTrees.filter((t: any) => t.walletAddress === user?.walletAddress).length
 
-  /**
-   * Casts this Nature Hero's on-chain approval, signed by their own wallet.
-   * Status changes only when the programme reaches quorum (two distinct
-   * active Nature Heroes); the indexer then updates this view.
-   */
-  async function handleStatusChange(treeId: string, status: "pending" | "verified" | "minted") {
-    setReviewError(null)
-    if (status !== "verified") {
-      setReviewError("Status is set by on-chain consensus and the owner's certificate mint; it cannot be changed here.")
-      return
-    }
-    const tree = (sourceTreesForReview as any[]).find((t: any) => t._id === treeId)
-    if (!tree?.onChainPda) {
-      setReviewError("This tree has not been registered on-chain yet.")
-      return
-    }
-    if (!programs || !wallet.publicKey || !wallet.signTransaction) {
-      setReviewError("Connect the wallet registered as your Nature Hero validator.")
-      return
-    }
-    setActionLoadingId(treeId)
-    try {
-      const notes = window.prompt("Field verification notes (kept off-chain; only their hash is recorded):") ?? ""
-      const ix = await reviewTreeIx(programs.naturre, wallet.publicKey, new PublicKey(tree.onChainPda), true, notes)
-      await sendWalletIxs(connection, { publicKey: wallet.publicKey, signTransaction: wallet.signTransaction }, [ix])
-    } catch (e: any) {
-      const msg = String(e?.message ?? e)
-      setReviewError(
-        msg.includes("SelfValidationNotAllowed") ? "You cannot validate your own tree." :
-        msg.includes("ValidatorNotActive") || msg.includes("AccountNotInitialized") ? "Your wallet is not an active on-chain Nature Hero validator." :
-        msg.includes("already in use") ? "You have already reviewed this tree." :
-        msg.includes("TreeNotPending") ? "This tree is no longer pending." : msg,
-      )
-    } finally {
-      setActionLoadingId(null)
-    }
-  }
-
-
   if (!user) return null
 
   return (
@@ -139,8 +112,8 @@ export default function TreeVerificationPage() {
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {isVerifier
-              ? "Review, inspect full tree photos & metadata, approve pending submissions, and authorize on-chain NFTs."
-              : "Track the verification and on-chain minting progress of your tree registrations."}
+              ? "Review, inspect full tree photos & metadata, approve pending submissions, and clear trees for certification."
+              : "Track the verification and certificate progress of your tree registrations."}
           </p>
         </div>
 
@@ -396,7 +369,9 @@ export default function TreeVerificationPage() {
                             ? "bg-[#1db954]/15 text-[#1db954]"
                             : t.status === "minted"
                               ? "bg-[#a78bfa]/15 text-[#a78bfa]"
-                              : "bg-[#f0a830]/15 text-[#f0a830]"
+                              : t.status === "rejected"
+                                ? "bg-red-500/15 text-red-500"
+                                : "bg-[#f0a830]/15 text-[#f0a830]"
                         }`}
                       >
                         <span
@@ -405,10 +380,12 @@ export default function TreeVerificationPage() {
                               ? "bg-[#1db954]"
                               : t.status === "minted"
                                 ? "bg-[#a78bfa]"
-                                : "bg-[#f0a830]"
+                                : t.status === "rejected"
+                                  ? "bg-red-500"
+                                  : "bg-[#f0a830]"
                           }`}
                         />
-                        {t.status === "pending" ? "In Queue" : t.status}
+                        {t.status !== "pending" ? t.status : t.registrationStatus === "submitted" ? "In Queue" : "Draft"}
                       </span>
                     </div>
 
@@ -429,14 +406,14 @@ export default function TreeVerificationPage() {
 
                       {isVerifier ? (
                         <>
-                          {t.status === "pending" && (
+                          {canVote && t.status === "pending" && t.registrationStatus === "submitted" && !isOwner && (
                             <button
                               disabled={isLoading}
-                              onClick={() => handleStatusChange(t._id, "verified")}
+                              onClick={() => review(t, true)}
                               className="flex items-center gap-1.5 rounded-xl bg-[#1db954] px-3.5 py-1.5 text-xs font-bold text-black transition-all hover:bg-[#1db954]/90 hover:scale-105 disabled:opacity-50"
                             >
                               <CheckCircle className="h-3.5 w-3.5" />
-                              <span>{isLoading ? "Signing vote..." : "Approve (on-chain)"}</span>
+                              <span>{isLoading ? "Signing vote..." : "Approve"}</span>
                             </button>
                           )}
 
@@ -454,9 +431,11 @@ export default function TreeVerificationPage() {
                       ) : (
                         <span className="text-xs text-muted-foreground">
                           {t.status === "pending"
-                            ? "In review"
+                            ? t.registrationStatus === "submitted" ? "In review" : "Add evidence and submit"
                             : t.status === "verified"
                               ? "Ready for mint"
+                              : t.status === "rejected"
+                              ? "Not approved"
                               : "NFT Minted"}
                         </span>
                       )}
@@ -582,6 +561,8 @@ export default function TreeVerificationPage() {
                 </div>
               </div>
 
+              {isVerifier && sessionToken && <EvidencePhotos treeId={selectedTree._id} sessionToken={sessionToken} />}
+
               {/* Ecological Impact Stats */}
               <div className="rounded-2xl border border-[#1db954]/30 bg-[#1db954]/[0.06] p-4">
                 <div className="flex items-center gap-2 mb-2 text-xs font-bold text-[#1db954]">
@@ -590,7 +571,7 @@ export default function TreeVerificationPage() {
                 </div>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   This {selectedTree.species} is estimated to sequester ~22 kg of CO₂ per year upon maturity.
-                  Verification locks this record permanently into the CNC DAO on-chain decentralized registry.
+                  Two independent Nature Heroes must sign their approval before a certificate can be minted.
                 </p>
               </div>
             </div>
@@ -607,18 +588,27 @@ export default function TreeVerificationPage() {
               {isVerifier && (
                 <div className="flex items-center gap-2">
                   {selectedTree.status !== "pending" && (
-                    <span className="text-xs font-medium text-muted-foreground">Status follows on-chain consensus</span>
+                    <span className="text-xs font-medium text-muted-foreground">Status is set by two Nature Hero votes</span>
                   )}
 
-                  {selectedTree.status === "pending" && (
+                  {canVote && selectedTree.status === "pending" && selectedTree.registrationStatus === "submitted" && (
+                    <>
                     <button
                       disabled={actionLoadingId === selectedTree._id}
-                      onClick={() => handleStatusChange(selectedTree._id, "verified")}
+                      onClick={() => review(selectedTree, false)}
+                      className="rounded-xl border border-red-500/40 px-4 py-2 text-xs font-bold text-red-500 disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                    <button
+                      disabled={actionLoadingId === selectedTree._id}
+                      onClick={() => review(selectedTree, true)}
                       className="flex items-center gap-1.5 rounded-xl bg-[#1db954] px-5 py-2 text-xs font-bold text-black transition-transform hover:scale-105 disabled:opacity-50"
                     >
                       <CheckCircle className="h-4 w-4" />
-                      <span>{actionLoadingId === selectedTree._id ? "Signing vote..." : "Sign on-chain approval"}</span>
+                      <span>{actionLoadingId === selectedTree._id ? "Signing vote..." : "Sign approval"}</span>
                     </button>
+                    </>
                   )}
 
                   {selectedTree.status === "verified" && (
@@ -633,7 +623,7 @@ export default function TreeVerificationPage() {
 
       {/* Footer Info */}
       <p className="mt-4 text-center text-xs text-muted-foreground">
-        Verification certifies on-chain proof of tree stewardship by authorized Nature Heroes.
+        Each approval is signed by the Nature Hero&apos;s own wallet. Signing is free.
       </p>
     </div>
   )

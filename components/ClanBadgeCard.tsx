@@ -4,19 +4,18 @@ import { explorerUrl } from "@/lib/solana/config"
 import { ipfsUrl, useIpfsJson } from "@/lib/ipfs"
 
 export type ClanBadge = {
-  membershipPda: string
+  asset: string
   categoryId: number
   serial: number
   wallet: string
-  mint: string
   metadataUri: string
   status: string
-  mintTx: string | null
+  mintTx: string
 }
 
 const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`
 
-/** A minted Clan Identity badge, rendered from its on-chain metadata URI (IPFS). */
+/** A minted Clan Identity badge, rendered from its metadata URI (IPFS). */
 export function ClanBadgeCard({ badge, clanName }: { badge: ClanBadge; clanName?: string }) {
   const meta = useIpfsJson(badge.metadataUri)
   const img = ipfsUrl(meta.data?.image)
@@ -32,7 +31,7 @@ export function ClanBadgeCard({ badge, clanName }: { badge: ClanBadge; clanName?
           </div>
         )}
         <span className="absolute left-3 top-3 rounded-full bg-black/70 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#1db954] backdrop-blur-md">
-          Token-2022 · Non-transferable
+          Metaplex Core · Non-transferable
         </span>
         <span
           className={`absolute right-3 top-3 rounded-full px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider backdrop-blur-md ${
@@ -47,9 +46,9 @@ export function ClanBadgeCard({ badge, clanName }: { badge: ClanBadge; clanName?
           {meta.data?.name ?? `${clanName ?? `Clan ${badge.categoryId}`} #${String(badge.serial).padStart(4, "0")}`}
         </div>
         <div className="flex justify-between text-muted-foreground">
-          <span>Badge mint</span>
-          <a href={explorerUrl("address", badge.mint)} target="_blank" rel="noopener noreferrer" className="font-mono font-bold text-[#1db954] hover:underline">
-            {short(badge.mint)}
+          <span>Badge NFT</span>
+          <a href={explorerUrl("address", badge.asset)} target="_blank" rel="noopener noreferrer" className="font-mono font-bold text-[#1db954] hover:underline">
+            {short(badge.asset)}
           </a>
         </div>
         {badge.mintTx && (
@@ -69,7 +68,7 @@ export function ClanBadgeCard({ badge, clanName }: { badge: ClanBadge; clanName?
   )
 }
 
-/** Collection artwork for a clan, read from the category's on-chain collection metadata URI. */
+/** Collection artwork for a clan, read from the collection metadata URI. */
 export function ClanCollectionArt({ collectionUri, name }: { collectionUri: string; name: string }) {
   const meta = useIpfsJson(collectionUri)
   const img = ipfsUrl(meta.data?.image)

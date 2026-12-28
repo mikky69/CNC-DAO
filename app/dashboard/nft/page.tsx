@@ -46,7 +46,7 @@ export default function DashboardNFTPage() {
             NFT Gallery & Proof of Stewardship
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Trees verified on-chain by two Nature Heroes can be issued a Naturre Tree Certificate (Metaplex Core NFT). Data shown is indexed from Solana; follow the explorer links to verify.
+            Trees approved by two Nature Heroes can be issued a Naturre Tree Certificate (Metaplex Core NFT). Follow the explorer links to check any NFT on Solana.
           </p>
         </div>
         <Link
@@ -108,7 +108,7 @@ export default function DashboardNFTPage() {
           {activeTab === "mine" ? "Your Clan Identity NFTs" : "Clan Identity NFTs"}
         </h2>
         <p className="mb-5 text-xs text-muted-foreground">
-          Non-transferable Token-2022 badges for the Terra and Sylvia clans. Artwork and metadata load from IPFS.
+          Non-transferable badges for the Terra and Sylva clans. Artwork and metadata load from IPFS.
         </p>
         {(activeTab === "mine" ? myBadges : networkBadges).length === 0 ? (
           <div className="rounded-3xl border border-border bg-card p-8 text-center text-xs text-muted-foreground">
@@ -118,7 +118,7 @@ export default function DashboardNFTPage() {
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {(activeTab === "mine" ? myBadges : networkBadges).map((b) => (
-              <ClanBadgeCard key={b.membershipPda} badge={b} clanName={clanName(b.categoryId)} />
+              <ClanBadgeCard key={b.asset} badge={b} clanName={clanName(b.categoryId)} />
             ))}
           </div>
         )}
@@ -170,8 +170,8 @@ export default function DashboardNFTPage() {
             <p className="text-sm font-bold text-foreground">No NFTs found in this view</p>
             <p className="mt-1 text-xs text-muted-foreground max-w-sm mx-auto">
               {activeTab === "mine"
-                ? "Once your registered trees pass Nature Hero verification, your proof-of-stewardship NFT will be minted directly to your wallet."
-                : "No on-chain trees have been registered yet."}
+                ? "Once your registered trees pass Nature Hero verification, you can mint your proof-of-stewardship NFT to your wallet."
+                : "No trees have been certified yet."}
             </p>
             <div className="mt-5 flex justify-center gap-3">
               {activeTab === "mine" && globalNFTs.length > 0 && (
@@ -193,7 +193,7 @@ export default function DashboardNFTPage() {
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {displayNFTs.map((tree) => {
-              // Only real, indexed on-chain addresses are shown — never a derived placeholder.
+              // Only real asset addresses are shown — never a derived placeholder.
               const asset = tree.nftAssetAddress
               const treeImg = getTreeImage(tree.imageUrl, tree.species)
               return (

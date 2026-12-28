@@ -16,31 +16,22 @@ vi.mock("@/lib/useAuth", () => ({
   useSessionToken: () => "a".repeat(64),
 }))
 
-// On-chain review path: wallet + Anchor programs are mocked; the real
-// review_tree instruction is covered by tests/anchor (localnet).
-const mockReviewTreeIx = vi.fn(async () => ({ ix: true }))
-const mockSendWalletIxs = vi.fn(async () => "sig")
+const HERO = "Hero1111111111111111111111111111111111111111"
+const signMessage = vi.fn(async (_m: Uint8Array) => new Uint8Array(64).fill(1))
 let walletConnected = true
-vi.mock("@/lib/solana/client", () => ({
-  useNaturrePrograms: () => (walletConnected ? { naturre: {} } : null),
-  reviewTreeIx: (...a: unknown[]) => mockReviewTreeIx(...(a as [])),
-  sendWalletIxs: (...a: unknown[]) => mockSendWalletIxs(...(a as [])),
-}))
 vi.mock("@solana/wallet-adapter-react", () => ({
-  useConnection: () => ({ connection: {} }),
-  useWallet: () =>
-    walletConnected
-      ? { publicKey: { toBase58: () => "Hero1111111111111111111111111111111111111111" }, signTransaction: vi.fn() }
-      : { publicKey: null, signTransaction: undefined },
+  useWallet: () => (walletConnected ? { publicKey: { toBase58: () => HERO }, signMessage } : { publicKey: null, signMessage: undefined }),
 }))
 
 // Mock Convex mutations and queries
-const mockUpdateTreeStatus = vi.fn()
+let linkedWallet = HERO
+const requestReview = vi.fn(async (_a: unknown) => ({ nonce: "n1", message: "Decision: APPROVE", wallet: linkedWallet }))
+const submitReview = vi.fn(async (_a: unknown) => ({ status: "pending" }))
 let mockTrees: any[] = []
 
 vi.mock("convex/react", () => ({
-  useQuery: () => mockTrees,
-  useMutation: () => mockUpdateTreeStatus,
+  useQuery: (ref: string) => (ref === "trees:listEvidence" ? [{ _id: "e1", url: "https://example.com/photo.jpg" }] : mockTrees),
+  useMutation: (ref: string) => (ref === "trees:requestReview" ? requestReview : submitReview),
 }))
 
 vi.mock("@/convex/_generated/api", () => ({
@@ -48,6 +39,9 @@ vi.mock("@/convex/_generated/api", () => ({
     trees: {
       listAll: "trees:listAll",
       listMine: "trees:listMine",
+      listEvidence: "trees:listEvidence",
+      requestReview: "trees:requestReview",
+      submitReview: "trees:submitReview",
     },
   },
 }))
@@ -64,7 +58,7 @@ describe("Tree Verification & Inspector Queue", () => {
         lat: 6.4698,
         lng: 3.5852,
         status: "pending",
-        onChainPda: "11111111111111111111111111111111",
+        registrationStatus: "submitted",
         walletAddress: "0x1111111111111111",
         createdAt: new Date().toISOString(),
       },
@@ -88,8 +82,8 @@ describe("Tree Verification & Inspector Queue", () => {
     expect(screen.getByText("Tree Verification & Validation Queue")).toBeInTheDocument()
     expect(screen.getByText("Lekki Coast Neem")).toBeInTheDocument()
     expect(screen.getByText("Abuja Mahogany")).toBeInTheDocument()
-    expect(screen.getByText("Approve (on-chain)")).toBeInTheDocument()
-    // Verifiers cannot mint: only the owner mints after on-chain quorum.
+    expect(screen.getByText("Approve")).toBeInTheDocument()
+    // Verifiers cannot mint: only the owner mints after two approvals.
     expect(screen.queryByText("Mint NFT")).toBeNull()
     expect(screen.getByText("Awaiting owner's certificate mint")).toBeInTheDocument()
   })
@@ -105,28 +99,39 @@ describe("Tree Verification & Inspector Queue", () => {
     expect(screen.getByText("Geographical Location")).toBeInTheDocument()
     expect(screen.getByText("Open Satellite Map")).toBeInTheDocument()
     expect(screen.getByText("Ecological Impact & Stewardship Consensus")).toBeInTheDocument()
-    expect(screen.getByText("Sign on-chain approval")).toBeInTheDocument()
+    expect(screen.getByText("Sign approval")).toBeInTheDocument()
+    expect(screen.getByAltText("Tree evidence")).toBeInTheDocument()
   })
 
-  it("casts the approval as an on-chain review signed by the hero wallet", async () => {
-    walletConnected = true
+  it("asks the hero's wallet to sign the vote and sends the signature", async () => {
     vi.spyOn(window, "prompt").mockReturnValue("Visited site, tree healthy")
     render(<TreeVerificationPage />)
-    fireEvent.click(screen.getByText("Approve (on-chain)"))
-    await waitFor(() => expect(mockSendWalletIxs).toHaveBeenCalledTimes(1))
-    const [, , treePda, approve, notes] = mockReviewTreeIx.mock.calls[0] as any[]
-    expect(treePda.toBase58()).toBe("11111111111111111111111111111111")
-    expect(approve).toBe(true)
-    expect(notes).toBe("Visited site, tree healthy")
-    expect(mockUpdateTreeStatus).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText("Approve"))
+    await waitFor(() => expect(submitReview).toHaveBeenCalledTimes(1))
+    expect(requestReview).toHaveBeenCalledWith(expect.objectContaining({ treeId: "tree-1", approve: true, notes: "Visited site, tree healthy" }))
+    expect(new TextDecoder().decode(signMessage.mock.calls[0][0])).toBe("Decision: APPROVE")
+    expect(submitReview).toHaveBeenCalledWith(expect.objectContaining({ treeId: "tree-1", nonce: "n1", signature: expect.any(String) }))
   })
 
-  it("refuses to review without a connected validator wallet", async () => {
+  it("refuses without a wallet, or with a wallet that is not the linked one", async () => {
+    vi.spyOn(window, "prompt").mockReturnValue("ok")
     walletConnected = false
-    render(<TreeVerificationPage />)
-    fireEvent.click(screen.getByText("Approve (on-chain)"))
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Connect the wallet/)
-    expect(mockReviewTreeIx).not.toHaveBeenCalled()
+    const { unmount } = render(<TreeVerificationPage />)
+    fireEvent.click(screen.getByText("Approve"))
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Connect your linked wallet/)
+    unmount()
     walletConnected = true
+    linkedWallet = "SomeoneElse"
+    render(<TreeVerificationPage />)
+    fireEvent.click(screen.getByText("Approve"))
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not the wallet linked/)
+    expect(signMessage).not.toHaveBeenCalled()
+    linkedWallet = HERO
+  })
+
+  it("offers no vote on drafts", () => {
+    mockTrees[0].registrationStatus = "draft"
+    render(<TreeVerificationPage />)
+    expect(screen.queryByText("Approve")).toBeNull()
   })
 })

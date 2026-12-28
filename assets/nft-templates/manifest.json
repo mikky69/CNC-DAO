@@ -19,7 +19,7 @@
       "styleNotes": "Male guardian with long locs and beaded hair, glowing green markings and green energy in his hands, forest and waterfall setting."
     },
     "2": {
-      "name": "Sylvia",
+      "name": "Sylva",
       "guardianTitle": "Guardian of the Forest",
       "templates": [
         {
@@ -29,7 +29,7 @@
         }
       ],
       "assignmentStatus": "approved",
-      "approvedBy": "Project owner (written instruction: Sylvia = female artwork)",
+      "approvedBy": "Project owner (written instruction: female artwork; clan name spelled Sylva per the 2026-12-28 brief)",
       "approvedAt": "2026-12-21",
       "styleNotes": "Female guardian with a golden sun crown and green-gold armour with glowing runes, stone circle at dusk. The source image carries a small '008' mark bottom-left."
     }
@@ -79,7 +79,7 @@
       "sha256": "3358f315c5a870f9e33f0cd67457291be46d9ff95d5cc424a594552945e44842",
       "contentType": "image/png",
       "observed": "Woman with a sun crown in a stone circle (unlabelled).",
-      "assignedTo": "2 (Sylvia)"
+      "assignedTo": "2 (Sylva)"
     }
   ]
 }

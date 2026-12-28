@@ -22,17 +22,8 @@ export function getRpcUrl(): string {
   return url
 }
 
-export const DEFAULT_NATURRE_PROGRAM_ID = "E6wG3g53YnSuzgzrpJF9zFXFGh7dhraSGejKpRQETjUp"
-export const DEFAULT_CLAN_PROGRAM_ID = "JYRtGkdzKyGPnUmepVXK2F4QtAWSsjHvFS2CZnJuwrJ"
 export const MPL_CORE_PROGRAM_ID = new PublicKey("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d")
-export const PYTH_RECEIVER_PROGRAM_ID = new PublicKey("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ")
-
-export function getNaturreProgramId(): PublicKey {
-  return new PublicKey(process.env.NEXT_PUBLIC_NATURRE_PROGRAM_ID || DEFAULT_NATURRE_PROGRAM_ID)
-}
-export function getClanProgramId(): PublicKey {
-  return new PublicKey(process.env.NEXT_PUBLIC_CLAN_PROGRAM_ID || DEFAULT_CLAN_PROGRAM_ID)
-}
+export const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr")
 
 export function explorerUrl(kind: "tx" | "address", value: string): string {
   const cluster = getCluster()

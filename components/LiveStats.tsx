@@ -40,7 +40,7 @@ export function LiveStats({ variant = "grid", className = "" }: LiveStatsProps) 
       borderColor: "border-[#1db954]/30",
     },
     {
-      label: "Verified On-Chain",
+      label: "Verified Trees",
       value: verifiedTrees.toLocaleString(),
       sub: "2-of-2 validator consensus",
       icon: CheckCircle2,

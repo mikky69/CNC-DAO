@@ -18,7 +18,7 @@ export type ClanMetadataInput = {
   imageCid: string
   imageSha256: string
   traits: Record<string, string>
-  provenance: { jobId: string; provider: string; model: string; templateSha256: string[]; generatedAt: string }
+  provenance: { generator: string; seed: string; templateSha256: string[] }
 }
 
 export function buildClanMetadata(i: ClanMetadataInput) {
@@ -51,7 +51,6 @@ export type TreePublicMetadataInput = {
   coarseLng: number
   plantingDate: string | null
   community: string | null
-  projectType: number
   evidenceHashHex: string
   locationCommitmentHex: string
 }
@@ -67,7 +66,6 @@ export function buildTreePublicMetadata(i: TreePublicMetadataInput) {
     location: { lat: i.coarseLat, lng: i.coarseLng, precision: "0.1deg" },
     plantingDate: i.plantingDate,
     community: i.community,
-    projectType: i.projectType,
     evidenceHash: i.evidenceHashHex,
     locationCommitment: i.locationCommitmentHex,
   }
@@ -77,7 +75,6 @@ export type CertificateMetadataInput = {
   certificateId: string
   certificateNumber: number
   treeIdHex: string
-  treePda: string
   species: string
   region: string
   plantingDate: string | null
@@ -105,10 +102,9 @@ export function buildCertificateMetadata(i: CertificateMetadataInput) {
     properties: {
       naturre: {
         schema: "naturre.certificate.v1",
-        treeRecord: i.treePda,
         treeMetadata: `ipfs://${i.treeMetadataCid}`,
         legalNotice: LEGAL_NOTICE,
-        lifecycle: "Status is recorded on-chain (Active / At Risk / Deceased / Replaced / Revoked); check the certificate record.",
+        lifecycle: "The current status (active, at_risk, deceased, replaced, revoked) is the `status` attribute stored on the Metaplex Core asset.",
       },
     },
   }

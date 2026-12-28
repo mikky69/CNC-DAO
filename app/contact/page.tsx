@@ -92,7 +92,7 @@ export default function ContactPage() {
                   Message Sent to Admins!
                 </h2>
                 <p className="text-sm text-muted-foreground max-w-sm mx-auto">
-                  Thank you for reaching out. Your message has been routed to CNC DAO system administrators and we'll reply to <span className="font-semibold text-foreground">{email || "your email"}</span> promptly.
+                  Thank you for reaching out. Your message has been routed to CNC DAO system administrators and we&apos;ll reply to <span className="font-semibold text-foreground">{email || "your email"}</span> promptly.
                 </p>
                 <button
                   onClick={() => setSent(false)}

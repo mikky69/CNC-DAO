@@ -52,7 +52,7 @@ describe("LiveStats Component (Integration Tests)", () => {
 
     expect(screen.getByText("Trees on Record")).toBeInTheDocument()
     expect(screen.getByText("3")).toBeInTheDocument()
-    expect(screen.getByText("Verified On-Chain")).toBeInTheDocument()
+    expect(screen.getByText("Verified Trees")).toBeInTheDocument()
     expect(screen.getAllByText("2").length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText("Proof-of-Stewardship NFTs")).toBeInTheDocument()
     expect(screen.getByText("1")).toBeInTheDocument()

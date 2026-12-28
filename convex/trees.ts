@@ -1,18 +1,22 @@
 import { v, ConvexError } from "convex/values"
 import { mutation, query } from "./_generated/server"
-import type { Doc } from "./_generated/dataModel"
-import { bytesToHex, getViewer, hasCapability, randomHex, rateLimit, requireCapability, requireViewer } from "./lib/auth"
+import type { QueryCtx } from "./_generated/server"
+import type { Doc, Id } from "./_generated/dataModel"
+import { bytesToHex, getViewer, hasCapability, randomHex, rateLimit, requireCapability, requireViewer, sha256Hex } from "./lib/auth"
+import { bumpStat } from "./lib/stats"
+import { activeLinkForUser, consumeChallenge, issueChallenge } from "./wallets"
 import { locationCommitment, treeIdBytes } from "../lib/solana/identifiers"
 
+/** Distinct Nature Heroes that must agree before a tree is verified (or rejected). */
+export const REQUIRED_VOTES = 2
+
 /**
- * Off-chain tree registry.
+ * Tree registry and Nature Hero verification.
  *
- * Authority split:
- *  - Convex holds the private registration (precise GPS, salt, evidence files)
- *    and a CACHE of on-chain state written by the indexer (convex/sync.ts).
- *  - Verification status, approvals and certificate issuance are on-chain
- *    facts. There is deliberately no mutation that lets a user or admin set
- *    `status` to verified/minted from the browser.
+ * Verification is enforced HERE, not on chain: Metaplex Core knows nothing
+ * about reviewers. Each vote is a message signed by the hero's linked wallet
+ * and kept with its signature, so any vote can be re-checked later. No
+ * function lets a user or admin set `status` directly.
  */
 
 /** Public location precision: 1 decimal place (~11 km). See docs/privacy-location.md. */
@@ -47,8 +51,6 @@ export function toPublicTree(tree: Doc<"trees">) {
     createdAt: tree.createdAt,
     plantingDate: tree.plantingDate,
     community: tree.community,
-    onChainStatus: tree.onChainStatus,
-    onChainPda: tree.onChainPda,
     treeIdBytesHex: tree.treeIdBytesHex,
     approvalsCount: tree.approvalsCount,
     rejectionsCount: tree.rejectionsCount,
@@ -57,6 +59,7 @@ export function toPublicTree(tree: Doc<"trees">) {
     certificateId: tree.certificateId,
     certificateStatus: tree.certificateStatus,
     registrationStatus: tree.registrationStatus,
+    mintTx: tree.mintTx,
   }
 }
 
@@ -70,11 +73,8 @@ export function toPrivateTree(tree: Doc<"trees">) {
     treeUuid: tree.treeUuid,
     evidenceHashHex: tree.evidenceHashHex,
     locationCommitmentHex: tree.locationCommitmentHex,
-    submissionTx: tree.submissionTx,
-    mintTx: tree.mintTx,
-    certificatePda: tree.certificatePda,
-    replacesTreePda: tree.replacesTreePda,
-    replacedByTreePda: tree.replacedByTreePda,
+    replacesTreeId: tree.replacesTreeId,
+    replacedByTreeId: tree.replacedByTreeId,
   }
 }
 
@@ -145,7 +145,7 @@ export const listAll = query({
   args: {},
   handler: async (ctx) => {
     const rows = await ctx.db.query("trees").order("desc").collect()
-    return rows.map(toPublicTree)
+    return rows.filter((t) => t.status !== "rejected").map(toPublicTree)
   },
 })
 
@@ -157,19 +157,107 @@ export const getPublic = query({
   },
 })
 
-/** Reviewer queue: trees submitted on-chain and still pending. */
+/** Reviewer queue: submitted trees awaiting votes, with the viewer's own vote state. */
 export const listPending = query({
   args: { sessionToken: v.string() },
   handler: async (ctx, args) => {
-    await requireCapability(ctx, args.sessionToken, "tree:review")
+    const { user } = await requireCapability(ctx, args.sessionToken, "tree:review")
     const rows = await ctx.db
       .query("trees")
       .withIndex("by_status", (q) => q.eq("status", "pending"))
       .order("desc")
       .collect()
-    return rows.map(toPrivateTree)
+    const mine = await ctx.db.query("validations").withIndex("by_validatorId", (q) => q.eq("validatorId", user._id)).collect()
+    const voted = new Set(mine.map((m) => m.treeId))
+    return rows
+      .filter((t) => t.registrationStatus === "submitted")
+      .map((t) => ({ ...toPrivateTree(t), isOwn: t.userId === user._id, alreadyReviewed: voted.has(t._id) }))
   },
 })
+
+// ─── Nature Hero votes ──────────────────────────────────
+
+/** Loads the tree and hero and applies every voting rule. Used when a vote is requested and again when it is cast. */
+async function assertMayVote(ctx: QueryCtx, sessionToken: string, treeId: Id<"trees">) {
+  const { user } = await requireCapability(ctx, sessionToken, "tree:review")
+  if (user.role !== "nature_hero") throw new ConvexError("Only Nature Heroes can vote on trees")
+  const link = await activeLinkForUser(ctx, user._id)
+  if (!link) throw new ConvexError("Link your wallet before reviewing trees")
+  const tree = await ctx.db.get(treeId)
+  if (!tree || tree.registrationStatus !== "submitted") throw new ConvexError("This tree has not been submitted for review")
+  if (tree.status !== "pending") throw new ConvexError("This tree is no longer pending")
+  if (tree.userId === user._id || tree.walletAddress === link.wallet) throw new ConvexError("You cannot review your own tree")
+  const votes = await ctx.db.query("validations").withIndex("by_treeId", (q) => q.eq("treeId", treeId)).collect()
+  if (votes.some((x) => x.validatorId === user._id || x.validatorWallet === link.wallet)) {
+    throw new ConvexError("You have already reviewed this tree")
+  }
+  return { user, wallet: link.wallet, tree, votes }
+}
+
+/** Step 1: returns the exact text the hero signs. Free, no transaction. */
+export const requestReview = mutation({
+  args: { sessionToken: v.string(), treeId: v.id("trees"), approve: v.boolean(), notes: v.string() },
+  handler: async (ctx, args) => {
+    const { user, wallet, tree } = await assertMayVote(ctx, args.sessionToken, args.treeId)
+    const notes = args.notes.trim()
+    if (!notes) throw new ConvexError("Add your field verification notes")
+    if (notes.length > 2000) throw new ConvexError("Notes are too long (max 2000 characters)")
+    const details = [
+      `Decision: ${args.approve ? "APPROVE" : "REJECT"}`,
+      `Tree ID: ${tree.treeIdBytesHex}`,
+      `Evidence hash: ${tree.evidenceHashHex}`,
+      `Notes hash: ${await sha256Hex(notes)}`,
+    ]
+    const c = await issueChallenge(ctx, "review", wallet, user._id, { treeId: args.treeId, approve: args.approve, notes, details })
+    return { ...c, wallet }
+  },
+})
+
+/** Step 2: verifies the signature, records the vote and applies the two-hero rule. */
+export const submitReview = mutation({
+  args: { sessionToken: v.string(), treeId: v.id("trees"), nonce: v.string(), signature: v.string() },
+  handler: async (ctx, args) => {
+    const { user, wallet, tree, votes } = await assertMayVote(ctx, args.sessionToken, args.treeId)
+    const challenge = await consumeChallenge(ctx, { purpose: "review", wallet, nonce: args.nonce, signature: args.signature, userId: user._id })
+    if (challenge.review?.treeId !== args.treeId) throw new ConvexError("This signature is for another tree")
+    const { approve, notes } = challenge.review
+    const now = new Date().toISOString()
+    await ctx.db.insert("validations", {
+      treeId: args.treeId,
+      validatorId: user._id,
+      validatorWallet: wallet,
+      approved: approve,
+      decision: approve ? "approve" : "reject",
+      notes,
+      signedMessage: challenge.message,
+      signature: args.signature,
+      createdAt: now,
+    })
+    const approvalsCount = votes.filter((x) => x.approved).length + (approve ? 1 : 0)
+    const rejectionsCount = votes.filter((x) => !x.approved).length + (approve ? 0 : 1)
+    const status = approvalsCount >= REQUIRED_VOTES ? "verified" : rejectionsCount >= REQUIRED_VOTES ? "rejected" : "pending"
+    await ctx.db.patch(tree._id, { approvalsCount, rejectionsCount, status, verifiedAt: status === "verified" ? now : undefined })
+    if (status !== "pending") await bumpStat(ctx, "pending_trees", -1)
+    if (status === "verified") await bumpStat(ctx, "verified_trees", 1)
+    return { status, approvalsCount, rejectionsCount }
+  },
+})
+
+/**
+ * Approvals that count towards a certificate right now: signed votes by
+ * distinct accounts that are still active Nature Heroes and are not the planter.
+ */
+export async function countingApprovals(ctx: QueryCtx, tree: Doc<"trees">) {
+  const votes = await ctx.db.query("validations").withIndex("by_treeId", (q) => q.eq("treeId", tree._id)).collect()
+  const valid = new Map<string, Doc<"validations">>()
+  for (const vote of votes) {
+    if (!vote.approved || !vote.signature || vote.validatorId === tree.userId) continue
+    const hero = await ctx.db.get(vote.validatorId)
+    if (hero?.role !== "nature_hero" || hero.isActive === false || hero.deactivatedAt) continue
+    valid.set(vote.validatorId, vote)
+  }
+  return [...valid.values()]
+}
 
 /** Precise record for the owner or a reviewer. */
 export const getPrivate = query({
@@ -211,8 +299,8 @@ export const attachEvidence = mutation({
     const { user } = await requireCapability(ctx, args.sessionToken, "tree:register")
     const tree = await ctx.db.get(args.treeId)
     if (!tree || tree.userId !== user._id) throw new ConvexError("Tree not found")
-    if (tree.registrationStatus && tree.registrationStatus !== "draft" && tree.registrationStatus !== "failed") {
-      throw new ConvexError("Evidence is locked once the tree is submitted on-chain")
+    if (tree.registrationStatus && tree.registrationStatus !== "draft") {
+      throw new ConvexError("Evidence is locked once the tree is submitted for review")
     }
     const meta = await ctx.db.system.get(args.storageId)
     if (!meta) throw new ConvexError("Upload not found")

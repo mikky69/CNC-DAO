@@ -1,13 +1,14 @@
-# Prerequisites Before Devnet or Mainnet
+# Before Mainnet
 
-Nothing has been deployed. `NATURRE_ALLOW_MAINNET=true` is required for the app to accept a mainnet cluster; do not set it until all items are done.
+Naturre runs on Devnet. The app refuses Mainnet unless `NATURRE_ALLOW_MAINNET=true`, and `npm run nft:setup` also needs `-- --mainnet`.
 
-1. External security audit of `naturre` and `naturre_clan`.
-2. Fresh program keypairs and upgrade authority held by a multisig; documented upgrade process.
-3. Attestor key in KMS/HSM; rotation drill on devnet.
-4. Production secrets generated and stored in the hosting secret store (`NATURRE_SERVER_SECRET`, `INDEXER_SYNC_SECRET`, `ACCOUNT_HASH_PEPPER`, `NEXTAUTH_SECRET`, `PINATA_JWT`).
-5. ~~Owner approval of Terra/Sylvia artwork mapping~~ Done 2026-12-21 (Terra = male, Sylvia = female).
-6. Owner decisions on fees, treasury, refunds, recipient policy, lifecycle evidence, privacy precision. Until then fee configs stay disabled.
-7. Session token moved to httpOnly cookie; challenge cleanup cron.
-8. Devnet rehearsal: init protocol/clan, categories with real supply, validators, end-to-end mint, indexer on `finalized`, reconcile.
-9. Legal review of metadata notice and terms.
+1. Try the full flow once on Devnet by hand with Phantom or Solflare.
+2. Create the treasury wallet and set `MINT_FEE_TREASURY` to its public address. Keep its private key off the server.
+3. Use a new mint authority key made for Mainnet, never a Devnet or test key. Decide who holds it, keep an offline backup and consider a key management service or multisig.
+4. Generate new secrets (`NATURRE_SERVER_SECRET`, `ASSET_SEED_SECRET`, `NEXTAUTH_SECRET`) in the hosting provider's secret store. Back up `ASSET_SEED_SECRET`, because it can never change.
+5. Choose storage that stays online, with a second copy of the files.
+6. Use a dedicated RPC endpoint. The public one is rate limited.
+7. Run `nft:reconcile` on a schedule, with alerts on errors and on a low mint authority balance (it pays for status changes and refund network fees).
+8. Have someone independent review the backend, since it enforces the approval and supply rules.
+9. Get legal review of the certificate notice, benefit wording and privacy policy.
+10. Migrate or reset existing Convex data to the current schema.

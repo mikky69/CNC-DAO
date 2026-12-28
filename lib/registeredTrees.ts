@@ -8,9 +8,8 @@ export type RegisteredTree = {
   lat: number
   lng: number
   imageUrl?: string
-  status: "verified" | "minted" | "pending"
-  /** On-chain facts (indexed). Absent until the chain confirms them. */
-  onChainPda?: string
+  status: "verified" | "minted" | "pending" | "rejected"
+  /** Set once the certificate mint is final on chain. */
   nftAssetAddress?: string
   certificateId?: string
   certificateStatus?: string
@@ -39,9 +38,6 @@ const baseTrees: RegisteredTree[] = [
     status: "minted",
   },
 ]
-
-// Kept for anything importing the old name directly.
-export const registeredTrees = baseTrees
 
 export function getSeedTrees(): RegisteredTree[] {
   return [...baseTrees]

@@ -6,8 +6,9 @@ import { useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useSessionToken, useSessionUser } from "@/lib/useAuth"
-import { useServerTx } from "@/lib/useServerTx"
-import { explorerUrl } from "@/lib/solana/config"
+import { useMint } from "@/lib/useMint"
+import { naturreApi } from "@/lib/solana/client"
+import { MintPanel } from "@/components/MintPanel"
 import { WalletLinkCard } from "@/components/WalletLinkCard"
 import { CertificateCard } from "@/components/CertificateCard"
 
@@ -40,7 +41,7 @@ function EvidenceUploader({ treeId, sessionToken }: { treeId: Id<"trees">; sessi
   return (
     <div className="mt-2">
       <div className="text-[11px] text-muted-foreground">
-        Private evidence photos: {evidence.length} (never published; only their hash goes on-chain)
+        Private evidence photos: {evidence.length} (never published; only their hash is public)
       </div>
       <label className="mt-1 inline-block cursor-pointer rounded-full border border-border px-3 py-1 text-[11px] text-foreground hover:bg-muted">
         {busy ? "Uploading…" : "Add evidence photo"}
@@ -56,7 +57,24 @@ export default function CertificatesPage() {
   const sessionToken = useSessionToken()
   const trees = useQuery(api.trees.listMine, sessionToken ? { sessionToken } : "skip") ?? []
   const certificates = useQuery(api.certificates.mine, sessionToken ? { sessionToken } : "skip") ?? []
-  const tx = useServerTx()
+  const mint = useMint()
+  const [submitting, setSubmitting] = useState<string | null>(null)
+  const [submitError, setSubmitError] = useState<{ id: string; text: string } | null>(null)
+  const [replaces, setReplaces] = useState<Record<string, string>>({})
+  // A certified tree marked deceased can be succeeded by a new planting.
+  const replaceable = trees.filter((t) => t.certificateId && !t.replacedByTreeId)
+
+  async function submit(treeId: string) {
+    setSubmitError(null)
+    setSubmitting(treeId)
+    try {
+      await naturreApi("/api/trees/submit", sessionToken!, { treeId, replacesTreeId: replaces[treeId] || undefined })
+    } catch (e: any) {
+      setSubmitError({ id: treeId, text: e.message })
+    } finally {
+      setSubmitting(null)
+    }
+  }
 
   if (!user || !sessionToken) return null
 
@@ -65,8 +83,8 @@ export default function CertificatesPage() {
       <div>
         <h1 className="font-[family-name:var(--font-syne)] text-2xl font-bold text-foreground">Tree Certificates</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Register a tree on-chain with private evidence, get two independent Nature Hero approvals, then mint your Naturre
-          Tree Certificate. A certificate records a verified planting; it does not by itself confer carbon credits,
+          Register a tree with private evidence, get two independent Nature Hero approvals, then mint your Naturre Tree
+          Certificate. You need a Clan Identity to mint one. A certificate records a verified planting; it does not by itself confer carbon credits,
           financial returns or DAO rights.
         </p>
       </div>
@@ -78,7 +96,7 @@ export default function CertificatesPage() {
           <h2 className="mb-3 text-lg font-bold text-foreground">Your certificates</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             {certificates.map((c) => (
-              <CertificateCard key={c.certificatePda} c={c} viewerWallet={user.walletAddress} />
+              <CertificateCard key={c.asset} c={c} viewerWallet={user.walletAddress} />
             ))}
           </div>
         </section>
@@ -96,64 +114,53 @@ export default function CertificatesPage() {
           {trees.map((t) => {
             const step =
               t.certificateId ? "certified" :
-              t.onChainStatus === "verified" ? "verified" :
-              t.onChainStatus === "rejected" ? "rejected" :
-              t.onChainPda ? "in_review" :
-              t.registrationStatus === "tx_pending" ? "tx_pending" :
+              t.status === "verified" ? "verified" :
+              t.status === "rejected" ? "rejected" :
+              t.registrationStatus === "submitted" ? "in_review" :
               t.treeUuid ? "draft" : "legacy"
             return (
               <div key={t._id} className="rounded-3xl border border-border bg-card p-5">
                 <div className="text-sm font-bold text-foreground">{t.name}</div>
                 <div className="text-xs text-muted-foreground">{t.species} · {t.location}</div>
                 <div className="mt-2 text-xs">
-                  {step === "legacy" && <span className="text-muted-foreground">Registered before on-chain certificates; re-register to certify.</span>}
-                  {step === "draft" && <span className="text-muted-foreground">Draft — add evidence, then register on-chain.</span>}
-                  {step === "tx_pending" && <span className="text-[#f0a830]">Registration transaction pending.</span>}
-                  {step === "in_review" && <span className="text-[#f0a830]">On-chain · Nature Hero approvals: {t.approvalsCount ?? 0}/2</span>}
+                  {step === "legacy" && <span className="text-muted-foreground">Registered before certificates existed; register it again to certify it.</span>}
+                  {step === "draft" && <span className="text-muted-foreground">Draft — add evidence, then submit for review.</span>}
+                  {step === "in_review" && <span className="text-[#f0a830]">In review · Nature Hero approvals: {t.approvalsCount ?? 0}/2</span>}
                   {step === "rejected" && <span className="text-red-500">Rejected by Nature Heroes.</span>}
-                  {step === "verified" && <span className="text-[#1db954]">Verified on-chain — ready for certificate.</span>}
+                  {step === "verified" && <span className="text-[#1db954]">Verified — ready for certificate.</span>}
                   {step === "certified" && <span className="text-[#a78bfa]">{t.certificateId} · {t.certificateStatus?.replace("_", " ")}</span>}
                 </div>
-                {(step === "draft" || step === "tx_pending") && t.registrationStatus !== "registered" && (
+                {step === "draft" && (
                   <>
                     <EvidenceUploader treeId={t._id} sessionToken={sessionToken} />
+                    {replaceable.length > 0 && (
+                      <select
+                        aria-label="Replaces a certified tree"
+                        value={replaces[t._id] ?? ""}
+                        onChange={(e) => setReplaces({ ...replaces, [t._id]: e.target.value })}
+                        className="mt-3 block w-full rounded-lg border border-border bg-background px-2 py-1 text-xs"
+                      >
+                        <option value="">New tree (does not replace another)</option>
+                        {replaceable.map((r) => <option key={r._id} value={r._id}>Replaces {r.certificateId} · {r.name}</option>)}
+                      </select>
+                    )}
                     <button
-                      onClick={() => tx.run("/api/trees/register-tx", { treeId: t._id })}
-                      disabled={tx.busy}
+                      onClick={() => submit(t._id)}
+                      disabled={submitting !== null}
                       className="mt-3 rounded-full bg-[#1db954] px-4 py-2 text-xs font-bold text-black disabled:opacity-50"
                     >
-                      {tx.busy ? "Confirm in your wallet…" : "Register on-chain"}
+                      {submitting === t._id ? "Submitting…" : "Submit for verification"}
                     </button>
+                    {submitError?.id === t._id && <p role="alert" className="mt-2 text-xs text-red-500">{submitError.text}</p>}
                   </>
                 )}
                 {step === "verified" && (
-                  <button
-                    onClick={() => tx.run("/api/certificates/mint-tx", { treeId: t._id })}
-                    disabled={tx.busy}
-                    className="mt-3 rounded-full bg-[#a78bfa] px-4 py-2 text-xs font-bold text-black disabled:opacity-50"
-                  >
-                    {tx.busy ? "Confirm in your wallet…" : "Mint Tree Certificate"}
-                  </button>
-                )}
-                {t.onChainPda && (
-                  <a className="mt-2 block text-[11px] text-[#1db954] hover:underline" href={explorerUrl("address", t.onChainPda)} target="_blank" rel="noopener noreferrer">
-                    On-chain tree record →
-                  </a>
+                  <MintPanel id={t._id} label="Mint Tree Certificate" path="/api/certificates/mint-tx" body={{ treeId: t._id }} mint={mint} />
                 )}
               </div>
             )
           })}
         </div>
-        {tx.error && <p role="alert" className="mt-3 text-xs text-red-500">{tx.error}</p>}
-        {tx.signature && (
-          <p className="mt-3 text-xs text-muted-foreground">
-            Submitted{" "}
-            <a className="text-[#1db954] hover:underline" href={explorerUrl("tx", tx.signature)} target="_blank" rel="noopener noreferrer">
-              {tx.signature.slice(0, 10)}…
-            </a>
-            . Status updates once the indexer confirms it on-chain.
-          </p>
-        )}
       </section>
     </div>
   )

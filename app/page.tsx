@@ -28,13 +28,13 @@ const steps = [
   },
   {
     n: "04",
-    title: "Data goes on-chain",
-    body: "Verified tree data is written to Solana with IPFS metadata storage. Permanent, tamper-proof.",
+    title: "Proof is prepared",
+    body: "Public tree details are published to IPFS, ready for your certificate. Exact GPS and evidence photos stay private.",
   },
   {
     n: "05",
     title: "Appears on global map",
-    body: "Your tree is now publicly visible. Anyone can click it to see the verification trail and on-chain proof.",
+    body: "Your tree is now publicly visible. Anyone can see its verification status and, once minted, its certificate on Solana.",
   },
   {
     n: "06",
@@ -48,28 +48,28 @@ const whyWeExist = [
     tags: ["Community-led", "GPS-verified"],
     heading: "Communities are planting. Nobody is counting.",
     image: "https://framerusercontent.com/images/dE3XXZ4AQ0vtNb4Bzls1LgTPI.png",
-    body: "Grassroots tree planting happens every day across Africa and the world, by youth groups, local heroes, and everyday people who care. But without a system to record and track what they plant, their effort disappears the moment they walk away. CNC DAO gives every community planter a permanent, GPS-verified, on-chain record of every tree they grow, so their work is never invisible again.",
+    body: "Grassroots tree planting happens every day across Africa and the world, by youth groups, local heroes, and everyday people who care. But without a system to record and track what they plant, their effort disappears the moment they walk away. CNC DAO gives every community planter a permanent, GPS-verified record of every tree they grow, so their work is never invisible again.",
     reverse: false,
   },
   {
     tags: ["Two-Hero consensus", "No self-approval"],
     heading: "Anyone can claim to save the planet.",
     image: "https://framerusercontent.com/images/sfGyIIGWV32EGzEwnNzuhvscm7M.png",
-    body: "A photo opportunity is not proof. A social media post is not verification. Without an independent system to confirm environmental action, anyone can make claims and no one can challenge them. CNC DAO requires every tree to pass through two independent Nature Hero validators before anything is written on-chain. No single person can approve their own submission. Consensus is enforced by code, not trust.",
+    body: "A photo opportunity is not proof. A social media post is not verification. Without an independent system to confirm environmental action, anyone can make claims and no one can challenge them. CNC DAO requires every tree to pass through two independent Nature Hero validators before a certificate can be minted. No one can approve their own submission, and our platform checks both approvals again at the moment of minting.",
     reverse: true,
   },
   {
     tags: ["Proof of stewardship", "Solana NFT"],
     heading: "Real people. Real trees. Zero recognition.",
     image: "https://framerusercontent.com/images/FSwWS7SqchWjr4g6ysSfsfMQQc.png",
-    body: "Across Africa and the developing world, thousands of everyday people plant trees, restore land, and protect ecosystems with their own hands. Their effort is never recorded, never rewarded, and completely invisible to the rest of the world. CNC DAO mints every verified, surviving tree as a permanent Solana NFT, a digital badge of real-world impact that belongs to the planter forever.",
+    body: "Across Africa and the developing world, thousands of everyday people plant trees, restore land, and protect ecosystems with their own hands. Their effort is never recorded, never rewarded, and completely invisible to the rest of the world. CNC DAO lets planters mint a Solana certificate for every verified tree, a digital record of real-world impact held in their own wallet.",
     reverse: false,
   },
   {
     tags: ["Tamper-proof", "Permanent record"],
     heading: "If it's not on-chain, it didn't happen.",
     image: "https://framerusercontent.com/images/O0O7mDIk2fpbKy1FVzW4uXDqRF4.png",
-    body: "Paper records get lost. Spreadsheets get deleted. Organisations shut down. The only environmental record that cannot be altered, censored, or erased is one written permanently on a decentralised blockchain. CNC DAO anchors every verified tree to the Solana blockchain, tied to GPS coordinates, a photo hash, validator signatures, and a timestamp that no one can ever change or delete.",
+    body: "Paper records get lost. Spreadsheets get deleted. Organisations shut down. A certificate on a public blockchain can be checked by anyone, without asking us. CNC DAO certificates live on Solana and link to a public tree record with an evidence fingerprint and a location commitment, so changes to the evidence can be detected.",
     reverse: true,
   },
 ]
@@ -77,11 +77,11 @@ const whyWeExist = [
 const features = [
   {
     title: "GPS-locked submissions",
-    body: "Every tree is pinned to the exact coordinates submitted at registration, no guessing, no vague pins.",
+    body: "Every tree is registered with exact coordinates for its reviewers. The public map shows only an approximate area.",
   },
   {
     title: "Two-Hero verification",
-    body: "Nothing goes on-chain until two independent Nature Heroes confirm species, photo, and location match.",
+    body: "No certificate can be minted until two independent Nature Heroes confirm species, photo, and location match.",
   },
   {
     title: "Real-time map updates",
@@ -341,7 +341,7 @@ export default function Home() {
               From seed to certificate
             </h2>
             <p className="mx-auto mb-16 max-w-xl text-center leading-[1.6] text-muted-foreground">
-              Four steps from signup to your first verified tree on-chain.
+              Four steps from signup to your first tree certificate on Solana.
             </p>
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {howItWorks.map((step) => (
@@ -404,8 +404,8 @@ export default function Home() {
             </h2>
             <p className="mx-auto mb-14 max-w-xl text-muted-foreground">
               Our interactive map shows every verified tree on Earth. Click any pin to
-              see its full verification history, on-chain proof, and the Nature
-              Heroes who confirmed it.
+              see its verification status and, once minted, its certificate on
+              Solana.
             </p>
 
             <div className="mb-10 grid grid-cols-1 gap-4 text-left sm:grid-cols-3">

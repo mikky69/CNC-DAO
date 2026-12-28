@@ -1,7 +1,7 @@
 import { query } from "./_generated/server"
 
 /**
- * Public counters. Values come from stored stats (written by the indexer) or
+ * Public counters. Values come from stored counters (convex/lib/stats.ts) or
  * are computed from real rows. No fabricated defaults: an empty database
  * reports zeros.
  */

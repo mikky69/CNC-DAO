@@ -1,6 +1,6 @@
 # CNC DAO
 
-A regenerative-finance decentralized application (ReFi) connecting real-world community tree planting with blockchain proof and proof-of-stewardship NFTs. Every tree submission is verified by Nature Heroes before minting on-chain records.
+A regenerative-finance decentralized application (ReFi) connecting real-world community tree planting with blockchain proof and proof-of-stewardship NFTs. Two Nature Heroes verify every tree before its certificate can be minted.
 
 **Live Site:** [https://naturre.xyz](https://naturre.xyz)  
 **Frontend Reference:** [https://cncdao.framer.website](https://cncdao.framer.website)
@@ -22,12 +22,12 @@ A regenerative-finance decentralized application (ReFi) connecting real-world co
 ## Key Features & Architecture
 
 ### 1. Interactive Tree Registry & GIS Mapping
-- **Dedicated Global Map & Registry (`/dashboard/map`):** Interactive Leaflet map synchronized in real-time with Convex database records. Features street view and satellite tile layers, click-to-center animation, search/filter pills (`All`, `Pending`, `Verified`, `Minted`), and direct verification/minting actions.
+- **Dedicated Global Map & Registry (`/dashboard/map`):** Interactive Leaflet map synchronized in real-time with Convex database records. Features street view and satellite tile layers, click-to-center animation, search/filter pills (`All`, `Pending`, `Verified`, `Minted`).
 - **Public Map (`/map` & homepage widget):** Interactive canvas & 2D registry browser with real coordinates and live status counters.
 - **Accurate Count Sync:** Verified tree stats count both approved and minted trees accurately across all map views and tables.
 
 ### 2. Verification Queue & Nature Hero Workflow
-- **Unified Verification Table (`/dashboard/verification`):** Merged data table for submissions and validation queue with instant search, status badges, and inline actions for Nature Heroes (`Approve`) and Admins (`Mint NFT`).
+- **Unified Verification Table (`/dashboard/verification`):** Merged data table for submissions and validation queue with instant search, status badges, and inline Approve and Reject actions for Nature Heroes. Each vote is signed with the Hero's wallet.
 - **Hero Verification Panel (`/dashboard/hero-verification`):** Admin review interface to inspect applicant motivations, region, and experience to promote users to `nature_hero` status.
 
 ### 3. Community Planting Campaigns
@@ -133,20 +133,22 @@ npx tsc --noEmit
 npm run build
 ```
 
-### Naturre NFT system (localnet)
+### NFTs (Metaplex Core)
 
-See `docs/localnet.md` for setup and the full test matrix. Copy `.env.example` to `.env.local`, fill in local secrets (never commit them), and run `npm run check:env`.
+Clan Identities and Tree Certificates are Metaplex Core assets; there is no custom Solana program. The collections are live on Devnet; nothing is on Mainnet. Users pay their own network costs plus a $1 fee. Copy `.env.example` to `.env.local`, fill it in (never commit it) and run `npm run check:env`.
 
 ```bash
-npm run test          # frontend, server unit, indexer, e2e (mocked backends)
-npm run test:convex   # Convex functions (convex-test, in-memory)
-npm run test:rust     # program unit tests
-npm run test:anchor   # programs + server builders + indexer on a local validator
+npm run test           # frontend and server unit tests (mocked backends)
+npm run test:convex    # Convex rules, in memory
+npm run test:chain     # real Metaplex Core on a local validator (needs the Solana CLI)
+npm run nft:setup      # create the three collections (localnet or Devnet)
+npm run test:live      # full mint flow on localnet or Devnet
+npm run nft:reconcile  # settle mints, refunds, statuses and certificate owners
 ```
 
-Design docs: `docs/clan-identity-nft.md`, `docs/certificate-nft.md`, `docs/auth-and-identity.md`, `docs/metadata.md`, `docs/privacy-location.md`, `docs/indexer-and-convex.md`, `docs/adr.md`, `docs/security-and-risks.md`, `docs/mainnet-prerequisites.md`.
+On a small machine add `-- --maxWorkers=1` to the test commands.
 
-The programs are not deployed to devnet or mainnet. The default cluster is localnet.
+Docs: [NFT architecture](docs/nft-architecture.md) · [metadata and storage](docs/metadata.md) · [accounts and wallets](docs/auth-and-identity.md) · [location privacy](docs/privacy-location.md) · [security](docs/security-and-risks.md) · [before Mainnet](docs/mainnet-prerequisites.md)
 
 ---
 

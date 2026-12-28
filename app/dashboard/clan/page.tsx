@@ -4,7 +4,8 @@ import { useState } from "react"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { useSessionToken, useSessionUser } from "@/lib/useAuth"
-import { useServerTx } from "@/lib/useServerTx"
+import { useMint } from "@/lib/useMint"
+import { MintPanel } from "@/components/MintPanel"
 import { naturreApi } from "@/lib/solana/client"
 import { explorerUrl } from "@/lib/solana/config"
 import { WalletLinkCard } from "@/components/WalletLinkCard"
@@ -12,13 +13,10 @@ import { ClanBadgeCard, ClanCollectionArt } from "@/components/ClanBadgeCard"
 import { ipfsUrl } from "@/lib/ipfs"
 
 const JOB_LABEL: Record<string, string> = {
-  queued: "Queued",
   generating: "Generating artwork…",
-  validating: "Validating image…",
   uploading: "Publishing to IPFS…",
   awaiting_review: "Awaiting Naturre review",
   ready: "Approved — ready to mint",
-  mint_pending: "Mint submitted — awaiting confirmation",
   minted: "Minted",
   failed: "Failed",
   rejected: "Rejected by reviewer",
@@ -30,7 +28,7 @@ export default function ClanIdentityPage() {
   const categories = useQuery(api.clan.listCategories, {}) ?? []
   const memberships = useQuery(api.clan.myMemberships, sessionToken ? { sessionToken } : "skip") ?? []
   const jobs = useQuery(api.clan.myGenerationJobs, sessionToken ? { sessionToken } : "skip") ?? []
-  const tx = useServerTx()
+  const mint = useMint()
   const [generating, setGenerating] = useState<number | null>(null)
   const [genError, setGenError] = useState<string | null>(null)
 
@@ -54,8 +52,8 @@ export default function ClanIdentityPage() {
       <div>
         <h1 className="font-[family-name:var(--font-syne)] text-2xl font-bold text-foreground">Clan Identity</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          A permanent, non-transferable Solana badge (Token-2022) recognising your Naturre clan. One per clan per
-          account; supply is enforced on-chain. Any fee is enforced by the programme and is disabled unless approved.
+          A permanent, non-transferable Solana badge recognising your Naturre clan. One per clan per account. You see the
+          exact cost before you approve anything.
         </p>
       </div>
 
@@ -66,7 +64,7 @@ export default function ClanIdentityPage() {
           <h2 className="mb-3 text-lg font-bold text-foreground">Your Clan Identities</h2>
           <div className="grid gap-4 sm:grid-cols-3">
             {memberships.map((m) => (
-              <ClanBadgeCard key={m.membershipPda} badge={m} clanName={categories.find((x) => x.categoryId === m.categoryId)?.name} />
+              <ClanBadgeCard key={m.asset} badge={m} clanName={categories.find((x) => x.categoryId === m.categoryId)?.name} />
             ))}
           </div>
         </section>
@@ -75,7 +73,7 @@ export default function ClanIdentityPage() {
       <section>
         <h2 className="mb-3 text-lg font-bold text-foreground">Clans</h2>
         {categories.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No clans have been initialised on-chain yet.</p>
+          <p className="text-sm text-muted-foreground">No clans are open yet.</p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             {categories.map((c) => {
@@ -132,17 +130,11 @@ export default function ClanIdentityPage() {
                 <div className="text-sm font-bold text-foreground">{j.character}</div>
                 <div className="text-xs text-muted-foreground">{JOB_LABEL[j.status] ?? j.status}</div>
                 <div className="mt-1 text-[10px] text-muted-foreground">
-                  {j.provider} · {j.model} · attempt {j.attempt}
+                  Attempt {j.attempt}
                 </div>
                 {j.error && <div className="mt-1 text-[11px] text-red-500">{j.error}</div>}
-                {(j.status === "ready" || j.status === "mint_pending") && (
-                  <button
-                    onClick={() => tx.run("/api/clan/mint-tx", { jobId: j._id })}
-                    disabled={tx.busy}
-                    className="mt-3 w-full rounded-full bg-[#a78bfa] px-4 py-2 text-xs font-bold text-black disabled:opacity-50"
-                  >
-                    {tx.busy ? "Confirm in your wallet…" : "Mint Clan Identity"}
-                  </button>
+                {j.status === "ready" && (
+                  <MintPanel id={j._id} label="Mint Clan Identity" path="/api/clan/mint-tx" body={{ jobId: j._id }} mint={mint} />
                 )}
                 {j.mintTx && (
                   <a className="mt-2 block text-[11px] text-[#1db954] hover:underline" href={explorerUrl("tx", j.mintTx)} target="_blank" rel="noopener noreferrer">
@@ -152,16 +144,6 @@ export default function ClanIdentityPage() {
               </div>
             ))}
           </div>
-          {tx.error && <p role="alert" className="mt-3 text-xs text-red-500">{tx.error}</p>}
-          {tx.signature && (
-            <p className="mt-3 text-xs text-muted-foreground">
-              Submitted:{" "}
-              <a className="text-[#1db954] hover:underline" href={explorerUrl("tx", tx.signature)} target="_blank" rel="noopener noreferrer">
-                {tx.signature.slice(0, 10)}…
-              </a>{" "}
-              — your badge appears here once the indexer confirms it.
-            </p>
-          )}
         </section>
       )}
     </div>

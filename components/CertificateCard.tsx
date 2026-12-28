@@ -14,22 +14,20 @@ const STATUS_COLOR: Record<string, string> = {
 const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`
 
 export type CertificateSummary = {
-  certificatePda: string
   certificateId: string
-  treePda: string
   treeIdHex: string
   asset: string
   initialHolder: string
   currentHolder: string
   status: string
   approvers: string[]
-  mintTx: string | null
+  mintTx: string
   issuedAt: string
 }
 
-/** A Tree Certificate as indexed from chain, with its status history. Explorer links are the source of truth. */
+/** A Tree Certificate with its status history. The explorer link shows the live NFT. */
 export function CertificateCard({ c, viewerWallet }: { c: CertificateSummary; viewerWallet?: string | null }) {
-  const detail = useQuery(api.certificates.get, { certificatePda: c.certificatePda })
+  const detail = useQuery(api.certificates.get, { asset: c.asset })
   const transferred = c.currentHolder !== c.initialHolder
   const youHold = viewerWallet && viewerWallet === c.currentHolder
   return (
@@ -43,9 +41,9 @@ export function CertificateCard({ c, viewerWallet }: { c: CertificateSummary; vi
       <div className="mt-3 space-y-1.5 text-xs text-muted-foreground">
         <div className="flex justify-between gap-2">
           <span>Tree ID</span>
-          <a className="font-mono text-foreground hover:underline" href={explorerUrl("address", c.treePda)} target="_blank" rel="noopener noreferrer" title={c.treeIdHex}>
+          <span className="font-mono text-foreground" title={c.treeIdHex}>
             {c.treeIdHex.slice(0, 8)}…{c.treeIdHex.slice(-6)}
-          </a>
+          </span>
         </div>
         <div className="flex justify-between gap-2">
           <span>Certificate NFT</span>
@@ -56,9 +54,9 @@ export function CertificateCard({ c, viewerWallet }: { c: CertificateSummary; vi
         <div className="flex justify-between gap-2">
           <span>Current owner</span>
           <span className="font-mono text-foreground">
-            {short(c.currentHolder)}
+            {c.currentHolder ? short(c.currentHolder) : "None (burned by its holder)"}
             {youHold ? " (you)" : ""}
-            {transferred ? " · transferred" : ""}
+            {transferred && c.currentHolder ? " · transferred" : ""}
           </span>
         </div>
         <div className="flex justify-between gap-2">
@@ -82,11 +80,11 @@ export function CertificateCard({ c, viewerWallet }: { c: CertificateSummary; vi
         <div className="mt-3 border-t border-border pt-3">
           <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Status history</div>
           <ol className="space-y-1 text-[11px] text-muted-foreground">
-            {detail.history.map((h: any) => (
-              <li key={h._id} className="flex justify-between gap-2">
+            {detail.history.map((h) => (
+              <li key={h.seq} className="flex justify-between gap-2">
                 <span>
-                  {String(h.from ?? "—").replace("_", " ")} → <span className="text-foreground">{String(h.to).replace("_", " ")}</span>
-                  {typeof h.reasonCode === "number" ? ` (reason ${h.reasonCode})` : ""}
+                  {h.from.replace("_", " ")} → <span className="text-foreground">{h.to.replace("_", " ")}</span>
+                  {` (reason ${h.reasonCode})`}
                 </span>
                 {h.txSignature && (
                   <a className="font-mono text-[#1db954] hover:underline" href={explorerUrl("tx", h.txSignature)} target="_blank" rel="noopener noreferrer">

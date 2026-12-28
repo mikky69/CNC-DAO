@@ -99,7 +99,7 @@ export default function DashboardOverviewPage() {
       {
         label: "Verified & Minted",
         value: verifiedTrees.length,
-        sub: "On-chain proof confirmed",
+        sub: "Approved by two Nature Heroes",
         icon: CheckCircle2,
         color: "text-[#a78bfa]",
       },
@@ -222,7 +222,7 @@ export default function DashboardOverviewPage() {
                       {pendingTrees.length} Tree Submissions Pending
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      Ready for validator review and on-chain verification
+                      Ready for Nature Hero review
                     </div>
                   </div>
                 </div>

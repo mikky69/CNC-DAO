@@ -16,7 +16,7 @@ const responsibilities = [
   },
   {
     title: "Approve or reject",
-    body: "Two independent Heroes must both approve before anything goes on-chain.",
+    body: "Two independent Heroes must both approve before a certificate can be minted.",
   },
 ]
 
@@ -34,8 +34,8 @@ export default function NatureHeroesPage() {
             The people who verify every tree
           </h1>
           <p className="mx-auto max-w-xl leading-[1.6] text-muted-foreground">
-            Nature Heroes are independent, regional validators. No submission goes
-            on-chain without two of them confirming it in person.
+            Nature Heroes are independent, regional validators. No tree gets a
+            certificate without two of them confirming it in person.
           </p>
         </Reveal>
       </section>

@@ -15,7 +15,7 @@ vi.mock("@/lib/useAuth", () => ({
   useSessionToken: () => "test-session",
 }))
 
-// Clan Identity queries (Convex cache of indexed on-chain badges): none held in these tests.
+// Clan Identity queries : none held in these tests.
 vi.mock("convex/react", () => ({
   useQuery: () => [],
 }))

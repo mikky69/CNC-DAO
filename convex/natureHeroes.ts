@@ -3,12 +3,8 @@ import { mutation, query } from "./_generated/server"
 import { audit, getViewer, rateLimit, requireCapability } from "./lib/auth"
 
 /**
- * Nature Hero applications (off-chain workflow).
- *
- * Approval here grants the application role `nature_hero`. It does NOT make
- * the user an on-chain validator: the verifier manager must still call
- * `approve_validator` on the naturre programme with the hero's account hash
- * and linked wallet. Certificate quorum only counts on-chain validator votes.
+ * Nature Hero applications. Approval grants the `nature_hero` role, which is
+ * what lets an account vote on trees (convex/trees.ts).
  */
 export const apply = mutation({
   args: {

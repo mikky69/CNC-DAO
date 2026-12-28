@@ -1,6 +1,6 @@
 import { v, ConvexError } from "convex/values"
 import { mutation, query } from "./_generated/server"
-import type { MutationCtx } from "./_generated/server"
+import type { MutationCtx, QueryCtx } from "./_generated/server"
 import type { Id } from "./_generated/dataModel"
 import { ed25519 } from "@noble/curves/ed25519"
 import bs58 from "bs58"
@@ -27,8 +27,17 @@ export function decodeWallet(wallet: string): Uint8Array {
   return bytes
 }
 
+type ChallengePurpose = "login" | "link" | "review"
+const ASK: Record<ChallengePurpose, string> = {
+  login: "sign in with your Solana wallet",
+  link: "link your Solana wallet",
+  review: "sign your Nature Hero tree review",
+}
+
 export function buildChallengeMessage(p: {
-  purpose: "login" | "link"
+  purpose: ChallengePurpose
+  /** What is being signed, shown to the signer (used by reviews). */
+  details?: string[]
   wallet: string
   nonce: string
   issuedAt: string
@@ -36,11 +45,12 @@ export function buildChallengeMessage(p: {
   domain: string
 }) {
   return [
-    `${p.domain} wants you to ${p.purpose === "login" ? "sign in with" : "link"} your Solana wallet.`,
+    `${p.domain} wants you to ${ASK[p.purpose]}.`,
     "",
     "This request will not trigger a blockchain transaction or cost any fees.",
     "",
     `Purpose: ${p.purpose}`,
+    ...(p.details ?? []),
     `Wallet: ${p.wallet}`,
     `Nonce: ${p.nonce}`,
     `Issued At: ${p.issuedAt}`,
@@ -68,11 +78,12 @@ function appDomain() {
   return process.env.NATURRE_APP_DOMAIN || "Naturre"
 }
 
-async function issueChallenge(
+export async function issueChallenge(
   ctx: MutationCtx,
-  purpose: "login" | "link",
+  purpose: ChallengePurpose,
   wallet: string,
   userId?: Id<"users">,
+  review?: { treeId: Id<"trees">; approve: boolean; notes: string; details: string[] },
 ) {
   decodeWallet(wallet)
   await rateLimit(ctx, `wallet:challenge:${wallet}`, 10, 10 * 60 * 1000)
@@ -80,6 +91,7 @@ async function issueChallenge(
   const nonce = randomHex(16)
   const message = buildChallengeMessage({
     purpose,
+    details: review?.details,
     wallet,
     nonce,
     issuedAt: new Date(now).toISOString(),
@@ -92,6 +104,7 @@ async function issueChallenge(
     wallet,
     nonce,
     message,
+    review: review && { treeId: review.treeId, approve: review.approve, notes: review.notes },
     expiresAt: now + CHALLENGE_TTL_MS,
     createdAt: now,
   })
@@ -99,9 +112,9 @@ async function issueChallenge(
 }
 
 /** Consumes a challenge exactly once. Throws on any mismatch. */
-async function consumeChallenge(
+export async function consumeChallenge(
   ctx: MutationCtx,
-  args: { purpose: "login" | "link"; wallet: string; nonce: string; signature: string; userId?: Id<"users"> },
+  args: { purpose: ChallengePurpose; wallet: string; nonce: string; signature: string; userId?: Id<"users"> },
 ) {
   const challenge = await ctx.db
     .query("walletChallenges")
@@ -112,7 +125,7 @@ async function consumeChallenge(
   }
   if (challenge.usedAt) throw new ConvexError("Challenge already used")
   if (challenge.expiresAt <= Date.now()) throw new ConvexError("Challenge expired")
-  if (args.purpose === "link" && challenge.userId !== args.userId) throw new ConvexError("Challenge belongs to another session")
+  if (args.purpose !== "login" && challenge.userId !== args.userId) throw new ConvexError("Challenge belongs to another session")
   if (!verifyWalletSignature(args.wallet, challenge.message, args.signature)) {
     throw new ConvexError("Signature verification failed")
   }
@@ -128,7 +141,7 @@ async function activeLinkForWallet(ctx: MutationCtx, wallet: string) {
   return links.find((l) => l.status === "active") ?? null
 }
 
-async function activeLinkForUser(ctx: MutationCtx, userId: Id<"users">) {
+export async function activeLinkForUser(ctx: QueryCtx, userId: Id<"users">) {
   const links = await ctx.db
     .query("walletLinks")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -252,8 +265,7 @@ export const unlink = mutation({
       targetType: "user",
       targetId: String(user._id),
     })
-    // On-chain records (memberships, certificates) keep the wallet they were
-    // minted to; unlinking does not move or revoke them.
+    // NFTs stay in the wallet they were minted to; unlinking does not move or revoke them.
     return { success: true }
   },
 })
@@ -263,11 +275,7 @@ export const myWallet = query({
   handler: async (ctx, args) => {
     const viewer = await getViewer(ctx, args.sessionToken)
     if (!viewer) return null
-    const links = await ctx.db
-      .query("walletLinks")
-      .withIndex("by_userId", (q) => q.eq("userId", viewer.user._id))
-      .collect()
-    const active = links.find((l) => l.status === "active")
+    const active = await activeLinkForUser(ctx, viewer.user._id)
     return active ? { wallet: active.wallet, verifiedAt: active.verifiedAt } : null
   },
 })

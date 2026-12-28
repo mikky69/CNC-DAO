@@ -6,7 +6,7 @@ vi.mock("@/lib/useAuth", () => ({
   useSessionUser: () => ({ userId: "u1", walletAddress: "W", role: "user", joinedAt: "" }),
   useSessionToken: () => "e".repeat(64),
 }))
-vi.mock("@/lib/useServerTx", () => ({ useServerTx: () => ({ run: vi.fn(), busy: false, error: null, signature: null }) }))
+vi.mock("@/lib/useMint", () => ({ useMint: () => ({ stage: "idle", target: null, quote: null, error: null, signature: null }) }))
 vi.mock("@/components/WalletLinkCard", () => ({ WalletLinkCard: () => null }))
 const naturreApi = vi.fn(async () => {
   throw Object.assign(new Error("Terra artwork templates are not yet assigned and approved by the owner"), { code: "artwork_not_approved" })
@@ -19,8 +19,8 @@ vi.mock("convex/react", () => ({
   useQuery: (ref: string) =>
     ref === "clan:listCategories"
       ? [
-          { categoryId: 1, name: "Terra", symbol: "TERRA", guardianTitle: "Terra Guardian", enabled: true, maxSupply: 2222, minted: 10, remaining: 2212, collectionUri: "", pda: null },
-          { categoryId: 2, name: "Sylva", symbol: "SYLVA", guardianTitle: "Sylva Guardian", enabled: true, maxSupply: 2222, minted: 2222, remaining: 0, collectionUri: "", pda: null },
+          { categoryId: 1, name: "Terra", symbol: "TERRA", guardianTitle: "Terra Guardian", enabled: true, maxSupply: 2222, minted: 10, remaining: 2212, collectionUri: "", collection: "C" },
+          { categoryId: 2, name: "Sylva", symbol: "SYLVA", guardianTitle: "Sylva Guardian", enabled: true, maxSupply: 2222, minted: 2222, remaining: 0, collectionUri: "", collection: "C" },
         ]
       : [],
 }))
@@ -28,7 +28,7 @@ vi.mock("convex/react", () => ({
 import ClanIdentityPage from "@/app/dashboard/clan/page"
 
 describe("Clan Identity page", () => {
-  it("shows on-chain supply and sold-out state", () => {
+  it("shows supply and sold-out state", () => {
     render(<ClanIdentityPage />)
     expect(screen.getByText(/10 \/ 2,222 minted/)).toBeInTheDocument()
     expect(screen.getByText("Fully minted")).toBeInTheDocument()

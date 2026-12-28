@@ -18,7 +18,6 @@ type TreeRow = {
   lng: number
   imageUrl?: string
   status: RegisteredTree["status"]
-  onChainPda?: string
   nftAssetAddress?: string
   certificateId?: string
   certificateStatus?: string
@@ -34,7 +33,6 @@ function toRegisteredTree(t: TreeRow): RegisteredTree {
     lng: t.lng,
     imageUrl: t.imageUrl,
     status: t.status,
-    onChainPda: t.onChainPda,
     nftAssetAddress: t.nftAssetAddress,
     certificateId: t.certificateId,
     certificateStatus: t.certificateStatus,

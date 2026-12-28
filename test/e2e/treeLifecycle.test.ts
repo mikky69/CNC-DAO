@@ -3,9 +3,8 @@ import type { MockUser } from "@/lib/mockAuth"
 import { addUserTree, updateTreeStatus, getUserTrees } from "@/lib/registeredTrees"
 import { getBadges } from "@/lib/badges"
 
-// Local display-cache lifecycle only. The authoritative path (on-chain
-// register -> two hero votes -> certificate) is tested in tests/anchor and
-// test/convex/trees_sync.test.ts.
+// Local display-cache lifecycle only. The authoritative path (submit -> two
+// hero approvals -> certificate) is tested in test/convex and test/chain.
 describe("E2E Simulation: Tree Registration -> Verification -> Minting -> Badges Lifecycle", () => {
   beforeEach(() => {
     localStorage.clear()

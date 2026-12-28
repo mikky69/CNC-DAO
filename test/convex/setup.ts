@@ -5,13 +5,11 @@ import schema from "../../convex/schema"
 import { api } from "../../convex/_generated/api"
 
 export const SERVER_SECRET = "s".repeat(48)
-export const INDEXER_SECRET = "i".repeat(48)
 
 export const modules = import.meta.glob("../../convex/**/*.*s")
 
 export function makeT() {
   process.env.NATURRE_SERVER_SECRET = SERVER_SECRET
-  process.env.INDEXER_SYNC_SECRET = INDEXER_SECRET
   return convexTest(schema, modules)
 }
 export type T = ReturnType<typeof makeT>

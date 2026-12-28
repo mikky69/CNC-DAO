@@ -1,19 +1,19 @@
 # CNC DAO — Architecture
 
-This document describes how the CNC DAO app is built today, how the pieces fit
-together, and what's still mocked vs. real. It's the reference for anyone
-extending the app — read this before adding features or wiring new backends.
+This document describes how the CNC DAO app is built today and how the pieces
+fit together. NFTs are covered in [docs/nft-architecture.md](docs/nft-architecture.md).
 
 ---
 
 ## 1. High-level overview
 
 CNC DAO is a regenerative-finance web app: people register real trees, Nature
-Heroes verify them, and (eventually) each verified tree becomes an on-chain
-proof-of-stewardship NFT on Solana.
+Heroes verify them, and the planter of a verified tree can mint a Tree
+Certificate NFT on Solana.
 
 The app is a **Next.js 14 (App Router) frontend** with a **Convex backend**
-(database + server functions). Solana/on-chain work is planned but not wired.
+(database + server functions). NFTs are Metaplex Core assets built by the
+Next.js API routes; there is no custom Solana program.
 
 **Current data flow:**
 
@@ -25,11 +25,12 @@ Convex server functions (convex/*.ts)
    │  read/write
    ▼
 Convex database (tables defined in convex/schema.ts)
+
+NFT actions: Browser → Next.js API routes (app/api) → Convex rules, IPFS, Solana
 ```
 
-The browser keeps a thin **session cache** in localStorage
-(`cncdao_mock_user`) so the UI can render instantly and gate role-based pages.
-The authoritative record lives in Convex.
+The browser caches basic profile details so the UI can render quickly. Convex
+checks every request, so the cache is not a security boundary.
 
 ---
 
@@ -44,7 +45,7 @@ The authoritative record lives in Convex.
 | Social auth | NextAuth (Google) |
 | Maps | `leaflet` / `react-leaflet` (OSM + Esri satellite) |
 | Globe | `d3-geo`, `topojson-client`, `world-atlas` |
-| Chain | Solana (planned, not wired) |
+| Chain | Solana, Metaplex Core (Devnet or localnet) |
 | Deploy | Vercel (auto-deploy on push to `main`) |
 
 ---
@@ -61,7 +62,7 @@ app/
   nature-heroes/apply/page.tsx  Nature Hero application form  → Convex
   campaigns/page.tsx         Browse campaigns  → Convex query
   campaigns/new/page.tsx     Create campaign (role-gated)  → Convex mutation
-  connect-wallet/page.tsx    Wallet connect (demo)  → Convex get-or-create user
+  connect-wallet/page.tsx    Wallet sign-in with a signed message
   auth/page.tsx              Email/password login + register  → Convex
   contact/page.tsx           Contact form (not yet wired)
   privacy-policy/page.tsx
@@ -69,7 +70,11 @@ app/
     page.tsx                 Overview (stats, quick links, recent trees)
     profile/page.tsx         Profile edit (avatar/name/bio)  → Convex
     badges/page.tsx          Badges view
-    verification/page.tsx    Validation queue + application review  → Convex
+    verification/page.tsx    Nature Hero review queue (signed votes)
+    clan/page.tsx            Clan artwork and Clan Identity mint
+    certificates/page.tsx    Evidence, submission and Tree Certificate mint
+    nft/page.tsx             Minted certificates
+    admin/page.tsx           Artwork review and NFT status changes
     users/page.tsx           Admin user management  → Convex
 providers/
   ConvexProvider.tsx         Lazy-loads the Convex client provider
@@ -86,9 +91,13 @@ convex/
   trees.ts                   Tree registration + verification queue
   natureHeroes.ts            Nature Hero applications + review
   campaigns.ts               Campaign CRUD
+  wallets.ts                 Wallet linking and sign-in challenges
+  clan.ts / certificates.ts  Clan Identity and Tree Certificate queries, moderation
+  server.ts                  Functions only the Next.js server may call
   _generated/                Generated API types (run `npx convex codegen`)
 lib/
-  mockAuth.ts                Browser session cache (localStorage) + helpers
+  server/                    Server-only: Core minting, metadata, IPFS, artwork
+  mockAuth.ts                Browser profile cache and in-memory access token
   useAuth.ts                 useIsAuthenticated() hook
   registeredTrees.ts         Seed trees + legacy localStorage tree helpers
   badges.ts                  Badge computation (from session + local trees)
@@ -118,91 +127,26 @@ shows a configuration screen instead of crashing.
 
 ### 4.2 Schema (`convex/schema.ts`)
 
-- **`users`** — one row per person. Identity via `email` (email auth) and/or
-  `walletAddress` (wallet connect). Optional `name`, `displayName`, `bio`,
-  `avatar`. `role` gates the UI:
-  `user | nature_hero_pending | nature_hero | admin`. Indexed by `by_email`,
-  `by_walletAddress`.
-- **`trees`** — submitted trees. `walletAddress` (owner), `name`, `species`,
-  `location`, `lat`, `lng`, `status: pending | verified | minted`,
-  `createdAt`. Indexed by owner and by status.
-- **`natureHeroApplications`** — apply form submissions. `userId` +
-  `walletAddress`, applicant details, `status: pending | approved | rejected`.
-  Indexed by status and by userId.
-- **`campaigns`** — planting campaigns. `name`, `region`,
-  `participantLimit`, `description`, `createdBy`, `joined` counter,
-  `createdAt`.
+- **People:** `users`, `sessions`, `walletLinks`, `walletChallenges`, `natureHeroApplications`
+- **Trees:** `trees`, `treeEvidence` (private photos), `validations` (signed Hero votes)
+- **NFTs:** `clanCategories`, `clanMemberships`, `certificates`, `nftStatusHistory`, `mintRecords`, `refunds`, `generationJobs`, `ipfsUploads`
+- **Other:** `campaigns`, `campaignMembers`, `contactMessages`, `stats`, `auditLogs`, `adminActions`, `rateLimits`
 
 ### 4.3 Server functions
 
-**`convex/users.ts`**
-- `register(email, password, name?, role?)` — PBKDF2-hashed email signup. The
-  optional `role` is a demo convenience (the register form lets users pick
-  their starting role); replace with real role assignment in production.
-- `login(email, password)` — password check, returns public user.
-- `get(userId)` — fetch a user.
-- `connectWallet(walletAddress)` — demo get-or-create a Convex user for a
-  wallet address. Replace the fake address with a real wallet adapter later.
-- `updateProfile(userId, displayName?, bio?, avatar?)` — profile edits.
-- `listUsers(adminId)` — admin-only user list.
-- `setUserRole(adminId, userId, role)` — admin-only role change.
-- `removeUser(adminId, userId)` — admin-only removal (can't self-remove).
-
-**`convex/trees.ts`**
-- `register(walletAddress, name, species, location, lat, lng)` — creates a
-  tree with `status: "pending"`.
-- `listMine(walletAddress)` — a user's trees.
-- `listPending(verifierId)` — Nature Hero/Admin verification queue.
-- `updateStatus(verifierId, treeId, status)` — approve/mark tree.
-
-**`convex/natureHeroes.ts`**
-- `apply(userId, fullName, email, cityRegion, country, motivation, experience?)`
-  — inserts a `pending` application and flips the user's role to
-  `nature_hero_pending` (prevents duplicate pending applications).
-- `listApplications(adminId)` — admin-only list.
-- `setApplicationStatus(adminId, applicationId, status)` — approve/reject;
-  approving promotes the applicant to `nature_hero`.
-
-**`convex/campaigns.ts`**
-- `create(creatorId, name, region, participantLimit, description)` — only
-  `nature_hero`/`admin` callers; server-side role check.
-- `list()` — all campaigns.
-
-Server functions gate by role **on the server** (`requireAdmin` /
-`requireVerifier` helpers), so roles can't be forged from the client.
+Functions that act for a user take a `sessionToken` and check the user's role in
+Convex (`convex/lib/auth.ts`). None accepts a user ID as proof of identity.
+Functions in `convex/server.ts` also need `NATURRE_SERVER_SECRET`, so only the
+Next.js server can call them.
 
 ---
 
-## 5. Identity & session model
+## 5. Identity and sessions
 
-There is **no full authentication system yet**. Identity is a two-part model:
-
-1. **Convex `users` documents** are the source of truth (profile fields,
-   role, application status).
-2. **localStorage session cache** (`lib/mockAuth.ts`, key
-   `cncdao_mock_user`) is a mirror that the UI reads synchronously so it can
-   render instantly and gate role-based pages.
-
-The cache stores `{ userId, walletAddress, role, displayName?, bio?,
-avatar?, joinedAt }`. `userId` is the Convex document id — this is the link
-between the browser session and the database. After any mutation the page
-writes the fresh result back to the cache and dispatches `mockuser:change`.
-
-**How a session is created:**
-- **Wallet connect (demo):** `connect-wallet/page.tsx` calls
-  `api.users.connectWallet` with a generated demo address; Convex
-  get-or-creates the user; the returned `userId` is cached.
-- **Email auth:** `auth/page.tsx` calls `api.users.register`/`login`; the
-  returned `_id` is cached with `walletAddress = "email:..."`.
-- **Google:** NextAuth session. `lib/useAuth.ts` `useSessionUser()` synthesizes
-  a session (wallet address `google:<email>`, role `user`) from the Google
-  profile so role-gated pages don't bounce; `DashboardShell` lazily
-  get-or-creates the Convex user on first dashboard visit so Convex-backed
-  features work for Google sign-ins too.
-
-`lib/useAuth.ts` — `useIsAuthenticated()` returns true when there's a Google
-session OR a cached mock user. Note: this is *not* a security boundary; real
-wallet signature auth is future work.
+Users sign in with email and password, Google, or a signed wallet message. The
+session lives in an httpOnly cookie; the page holds a 15-minute access token in
+memory. New accounts always start as `user`. Details:
+[docs/auth-and-identity.md](docs/auth-and-identity.md).
 
 ---
 
@@ -218,54 +162,26 @@ out/disconnect). `components/MobileNav.tsx` is the mobile hamburger menu.
 Authenticated pages that need a persistent sidebar use
 `components/DashboardShell.tsx` instead of the site `Header`.
 
-### 6.2 Form → Convex examples
+### 6.2 Trees
 
-**Nature Hero application** (`app/nature-heroes/apply/page.tsx`):
-controlled fields → `api.natureHeroes.apply({ userId, ... })` → on success the
-cached user's role becomes `nature_hero_pending` and the success screen
-shows. Unauthenticated users are redirected to `/connect-wallet`.
-
-**Profile edit** (`app/dashboard/profile/page.tsx`):
-avatar/display name/bio → `api.users.updateProfile({ userId, ... })` → result
-mirrored back into the session cache.
-
-**Campaign creation** (`app/campaigns/new/page.tsx`):
-role-gated on the client (must be `nature_hero`/`admin`) and **enforced again
-server-side** by `api.campaigns.create`. `app/campaigns/page.tsx` lists
-campaigns via `api.campaigns.list`.
-
-**Tree registration** (`app/tree-reg/page.tsx`):
-multi-step form; final submit calls `api.trees.register(...)`, creating a
-`pending` tree that appears in the Nature Hero validation queue.
+`app/tree-reg/page.tsx` saves a private draft. The planter adds evidence and
+submits it from `/dashboard/certificates`. Two Nature Heroes review it in
+`/dashboard/verification`, then the planter can mint the certificate.
 
 ### 6.3 Role-gated views
 
-- `/dashboard/verification` — validation queue (`api.trees.listPending`) for
-  `nature_hero`/`admin`; application review (`api.natureHeroes.listApplications`)
-  for `admin`.
-- `/dashboard/users` — `api.users.listUsers` + `setUserRole`/`removeUser`,
-  admin-only (server-enforced).
-- `/campaigns/new` — only `nature_hero`/`admin`.
+- `/dashboard/verification`: Nature Heroes vote; admins can view.
+- `/dashboard/hero-verification`, `/dashboard/users`, `/dashboard/admin`: admins.
+- `/campaigns/new`: Nature Heroes and admins.
+
+Pages hide what a role cannot use, and Convex enforces the same rules.
 
 ---
 
-## 7. Known mocks / future work
+## 7. Known gaps
 
-| Area | Current state | Needs |
-|---|---|---|
-| Wallet connect | Demo: generated address → Convex user | `@solana/wallet-adapter-react` + signed-message proof |
-| Session | localStorage cache; UI-readable, not server-verified | Real auth provider (Convex auth or wallet session) |
-| Register roles | Self-selected at signup (demo-only) | Real role assignment (admin-approved applications) |
-| Google sign-in | NextAuth provider (skipped gracefully without creds) | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` in `.env.local`; session is synthesized into the app session cache |
-| Tree maps/globe (`TreeMap`, `OSMTreeMap`, `DotGlobe`) | Read seed + legacy localStorage trees | Read from `api.trees.listMine` / a public tree query |
-| Badges (`lib/badges.ts`) | Computed from session + local trees | Compute from Convex history |
-| Tree verification | Single approval flips status | Real 2-of-2 independent Nature Hero consensus |
-| Tree photos | Placeholder upload boxes, no capture | File upload (IPFS) + photo URLs in `trees` |
-| Contact form (`/contact`) | Sets local "sent" state only | `contactMessages` table + mutation |
-| Campaigns | `joined` count is static (0); no join flow | `joinCampaign` mutation |
-| NFT minting | Button inert | Mint flow once verification exists |
-| Homepage stats | Hardcoded numbers | Live counts from Convex |
-| `registeredTrees.ts` | Legacy localStorage helpers for maps | Remove once maps read Convex |
+- Devnet only. Steps for Mainnet: [docs/mainnet-prerequisites.md](docs/mainnet-prerequisites.md).
+- Live video evidence and certificate benefits are not built.
 
 ---
 

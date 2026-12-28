@@ -6,7 +6,7 @@ import { latLngToXY, type RegisteredTree } from "@/lib/registeredTrees"
 import { useAllTrees } from "@/lib/useTrees"
 import { useTheme } from "next-themes"
 
-type TreeStatus = "verified" | "minted" | "pending"
+type TreeStatus = RegisteredTree["status"]
 
 type Tree = {
   id: string
@@ -22,6 +22,7 @@ const statusColor: Record<TreeStatus, string> = {
   verified: "#22c55e",
   minted: "#a78bfa",
   pending: "#f5a800",
+  rejected: "#ef4444",
 }
 
 const filters = [
@@ -121,7 +122,7 @@ export default function TreeMap() {
         <div className="flex flex-shrink-0 items-center gap-2">
           <div className="flex items-center gap-1.5 rounded-full border border-[#22c55e]/30 bg-[#22c55e]/10 px-3 py-1 font-[family-name:var(--font-space-mono)] text-[10px] font-bold text-[#22c55e]">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#22c55e]" />
-            {counts.total} on-chain
+            {counts.total} registered
           </div>
           <Link href="/tree-reg" className="rounded-xl bg-[#1db954] px-4 py-1.5 text-xs font-bold text-black transition-transform hover:scale-105">
             + Plant a tree
@@ -228,7 +229,7 @@ export default function TreeMap() {
             </div>
             {[
               { c: "#a78bfa", l: "NFT minted" },
-              { c: "#22c55e", l: "Verified on-chain" },
+              { c: "#22c55e", l: "Verified" },
               { c: "#f5a800", l: "Pending validation" },
             ].map((s) => (
               <div key={s.l} className="mb-1.5 flex items-center gap-2 text-xs font-medium text-foreground last:mb-0">

@@ -1,5 +1,5 @@
 /**
- * Deterministic, collision-resistant identifiers (documented in docs/certificate-nft.md).
+ * Deterministic, collision-resistant identifiers (documented in docs/nft-architecture.md).
  * Pure functions usable in browser and server.
  */
 import { sha256 } from "@noble/hashes/sha256"
@@ -21,8 +21,4 @@ export function evidenceHash(fileSha256Hex: string[]): Uint8Array {
 /** Location commitment = sha256(lat|lng|salt): verifiable later, not reversible without the salt. */
 export function locationCommitment(lat: number, lng: number, saltHex: string): Uint8Array {
   return sha256(te.encode(`naturre:location:v1:${lat.toFixed(7)}|${lng.toFixed(7)}|${saltHex}`))
-}
-
-export function caseRefBytes(caseRef: string): Uint8Array {
-  return sha256(te.encode(`naturre:case:v1:${caseRef}`))
 }

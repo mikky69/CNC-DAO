@@ -6,7 +6,7 @@
  *    accepts a `userId` / `adminId` as proof of identity.
  *  - Session tokens are random 256-bit values; only sha256(token) is stored.
  *  - Roles grant default capabilities; admins may grant extra capabilities.
- *  - Server-to-server calls (Next.js API routes, indexer) present a shared
+ *  - Server-to-server calls (Next.js API routes, reconciler) present a shared
  *    secret from the Convex environment. If the secret is not configured the
  *    call FAILS CLOSED.
  */
@@ -37,8 +37,8 @@ export const CAPABILITIES = [
   "clan:moderate",
   "clan:review_art",
   "certificate:lifecycle",
+  "fee:refund",
   "audit:read",
-  "protocol:admin",
 ] as const
 export type Capability = (typeof CAPABILITIES)[number]
 
@@ -63,7 +63,7 @@ export const ROLE_CAPABILITIES: Record<Role, readonly Capability[]> = {
   nature_hero_pending: BASE,
   nature_hero: HERO,
   admin: ADMIN,
-  super_admin: [...ADMIN, "users:grant_admin", "protocol:admin"],
+  super_admin: [...ADMIN, "users:grant_admin", "fee:refund"],
 }
 
 export function capabilitiesFor(user: Pick<Doc<"users">, "role" | "capabilities">): Capability[] {
@@ -106,24 +106,13 @@ export function timingSafeEqual(a: string, b: string): boolean {
 
 const MIN_SECRET_LEN = 32
 
-function assertSecret(envName: string, provided: string | undefined) {
-  const configured = process.env[envName]
-  if (!configured || configured.length < MIN_SECRET_LEN) {
-    throw new ConvexError(`Server misconfigured: ${envName} is not set`)
-  }
-  if (!provided || !timingSafeEqual(configured, provided)) {
-    throw new ConvexError("Unauthorized")
-  }
-}
-
-/** Next.js API routes (attestor, IPFS, generation, OAuth bridge). */
+/** Next.js API routes and the reconciler script. */
 export function assertServerSecret(provided: string | undefined) {
-  assertSecret("NATURRE_SERVER_SECRET", provided)
-}
-
-/** Blockchain indexer daemon. */
-export function assertIndexerSecret(provided: string | undefined) {
-  assertSecret("INDEXER_SYNC_SECRET", provided)
+  const configured = process.env.NATURRE_SERVER_SECRET
+  if (!configured || configured.length < MIN_SECRET_LEN) {
+    throw new ConvexError("Server misconfigured: NATURRE_SERVER_SECRET is not set")
+  }
+  if (!provided || !timingSafeEqual(configured, provided)) throw new ConvexError("Unauthorized")
 }
 
 // ─── Sessions ───────────────────────────────────────────
@@ -329,8 +318,5 @@ export function toPrivateUser(user: Doc<"users">) {
     country: user.country ?? null,
     isActive: user.isActive !== false && !user.deactivatedAt,
     capabilities: capabilitiesFor(user),
-    /** On-chain identity hash (already public on-chain; not personal data). */
-    accountHash: user.accountHash ?? null,
-    isValidatorActive: user.isValidatorActive ?? false,
   }
 }

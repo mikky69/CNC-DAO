@@ -9,11 +9,11 @@ const sections = [
   },
   {
     title: "How it's used",
-    body: "Verified tree data is written to the Solana blockchain and IPFS as part of the public registry — that's the point of the project, and it's permanent and public by design. Contact form submissions are used only to respond to your inquiry.",
+    body: "When a verified tree's certificate is prepared, its public details (name, species, planting date, region, community and approximate location) are published to IPFS, and the certificate itself is recorded on the Solana blockchain. Both are public by design. Exact GPS, evidence photos and your email are not published. Contact form submissions are used only to respond to your inquiry.",
   },
   {
     title: "On-chain data is permanent",
-    body: "Once a tree submission passes verification, its data is written on-chain and cannot be edited or deleted by us or by you. Don't submit information you don't want to be permanently public.",
+    body: "Once published, certificate records on Solana and files on IPFS may remain available permanently and may not be possible to delete, even by us. Don't submit information you don't want to be permanently public.",
   },
   {
     title: "Third parties",
